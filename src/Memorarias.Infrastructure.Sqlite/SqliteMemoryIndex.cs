@@ -15,9 +15,10 @@ public sealed class SqliteMemoryIndex(SqliteDatabase database) : IMemoryIndex
         using var command = connection.CreateCommand();
         command.CommandText = """
             SELECT path, title, body, tags, version, updated_at FROM pages
-            WHERE workspace = $w AND project = $p AND path = $path
+            WHERE workspace = $w AND category = $c AND project = $p AND path = $path
             """;
         command.Parameters.AddWithValue("$w", scope.Workspace);
+        command.Parameters.AddWithValue("$c", scope.Category.DirectoryName());
         command.Parameters.AddWithValue("$p", scope.Project);
         command.Parameters.AddWithValue("$path", path.Value);
 
@@ -43,7 +44,7 @@ public sealed class SqliteMemoryIndex(SqliteDatabase database) : IMemoryIndex
             using (var find = connection.CreateCommand())
             {
                 find.Transaction = transaction;
-                find.CommandText = "SELECT id FROM pages WHERE workspace = $w AND project = $p AND path = $path";
+                find.CommandText = "SELECT id FROM pages WHERE workspace = $w AND category = $c AND project = $p AND path = $path";
                 Bind(find, page);
                 pageId = find.ExecuteScalar() is long id ? id : 0;
             }
@@ -53,8 +54,8 @@ public sealed class SqliteMemoryIndex(SqliteDatabase database) : IMemoryIndex
                 save.Transaction = transaction;
                 save.CommandText = pageId == 0
                     ? """
-                      INSERT INTO pages (workspace, project, path, title, body, tags, content_hash, version, updated_at)
-                      VALUES ($w, $p, $path, $title, $body, $tags, $hash, $version, $updated)
+                      INSERT INTO pages (workspace, category, project, path, title, body, tags, content_hash, version, updated_at)
+                      VALUES ($w, $c, $p, $path, $title, $body, $tags, $hash, $version, $updated)
                       RETURNING id
                       """
                     : """
@@ -100,10 +101,11 @@ public sealed class SqliteMemoryIndex(SqliteDatabase database) : IMemoryIndex
         command.CommandText = """
             SELECT v.version, v.content_hash, v.created_at
             FROM page_versions v JOIN pages p ON p.id = v.page_id
-            WHERE p.workspace = $w AND p.project = $p AND p.path = $path
+            WHERE p.workspace = $w AND p.category = $c AND p.project = $p AND p.path = $path
             ORDER BY v.version
             """;
         command.Parameters.AddWithValue("$w", scope.Workspace);
+        command.Parameters.AddWithValue("$c", scope.Category.DirectoryName());
         command.Parameters.AddWithValue("$p", scope.Project);
         command.Parameters.AddWithValue("$path", path.Value);
 
@@ -128,12 +130,13 @@ public sealed class SqliteMemoryIndex(SqliteDatabase database) : IMemoryIndex
                    bm25(pages_fts, 5.0, 1.0, 2.0) AS score
             FROM pages_fts
             JOIN pages p ON p.id = pages_fts.rowid
-            WHERE pages_fts MATCH $match AND p.workspace = $w AND p.project = $p
+            WHERE pages_fts MATCH $match AND p.workspace = $w AND p.category = $c AND p.project = $p
             ORDER BY score
             LIMIT $limit
             """;
         command.Parameters.AddWithValue("$match", match);
         command.Parameters.AddWithValue("$w", query.Scope.Workspace);
+        command.Parameters.AddWithValue("$c", query.Scope.Category.DirectoryName());
         command.Parameters.AddWithValue("$p", query.Scope.Project);
         command.Parameters.AddWithValue("$limit", Math.Clamp(query.Limit, 1, 100));
 
@@ -159,11 +162,12 @@ public sealed class SqliteMemoryIndex(SqliteDatabase database) : IMemoryIndex
         // substr em vez de LIKE: '_' em "_rules/" é curinga no LIKE.
         command.CommandText = """
             SELECT path, title, updated_at FROM pages
-            WHERE workspace = $w AND project = $p AND substr(path, 1, length($prefix)) = $prefix
+            WHERE workspace = $w AND category = $c AND project = $p AND substr(path, 1, length($prefix)) = $prefix
             ORDER BY path
             LIMIT $limit
             """;
         command.Parameters.AddWithValue("$w", scope.Workspace);
+        command.Parameters.AddWithValue("$c", scope.Category.DirectoryName());
         command.Parameters.AddWithValue("$p", scope.Project);
         command.Parameters.AddWithValue("$prefix", pathPrefix);
         command.Parameters.AddWithValue("$limit", Math.Clamp(limit, 1, 200));
@@ -212,6 +216,7 @@ public sealed class SqliteMemoryIndex(SqliteDatabase database) : IMemoryIndex
     private static void Bind(SqliteCommand command, Page page)
     {
         command.Parameters.AddWithValue("$w", page.Scope.Workspace);
+        command.Parameters.AddWithValue("$c", page.Scope.Category.DirectoryName());
         command.Parameters.AddWithValue("$p", page.Scope.Project);
         command.Parameters.AddWithValue("$path", page.Path.Value);
     }

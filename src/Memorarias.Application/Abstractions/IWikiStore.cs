@@ -19,6 +19,21 @@ public interface IWikiStore
 
     IAsyncEnumerable<WikiFile> EnumerateAsync(CancellationToken ct);
 
+    /// <summary>
+    /// Grava um arquivo gerado (<c>_index.md</c>) em caminho relativo à raiz da wiki. Devolve false se o conteúdo já era igual
+    /// (assim reconstruir os índices sem mudanças não suja o git).
+    /// </summary>
+    Task<bool> WriteGeneratedAsync(string relativePath, string content, CancellationToken ct);
+
+    /// <summary>Apaga um arquivo gerado que não faz mais sentido (ex.: o índice de uma pasta que encolheu).</summary>
+    Task DeleteGeneratedAsync(string relativePath, CancellationToken ct);
+
+    /// <summary>Acrescenta uma linha ao <c>_log.md</c> do escopo (só acréscimo; cria o arquivo com cabeçalho se preciso).</summary>
+    Task AppendLogAsync(Scope scope, string line, CancellationToken ct);
+
+    /// <summary>Pastas no formato antigo (sem a pasta de tipo) que ainda têm páginas e por isso ficam fora do índice.</summary>
+    IReadOnlyList<string> LegacyDirectories();
+
     /// <summary>Registra um checkpoint no git. Devolve o id do commit, ou null se nada mudou.</summary>
     Task<string?> CheckpointAsync(string message, CancellationToken ct);
 }

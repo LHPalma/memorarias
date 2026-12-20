@@ -3,7 +3,7 @@ using Memorarias.Domain.Pages;
 
 namespace Memorarias.Application.Indexing;
 
-public sealed record ReindexResult(int Pages, int Skipped);
+public sealed record ReindexResult(int Pages, int Skipped, IReadOnlyList<string> LegacyDirectories);
 
 /// <summary>
 /// Reconstrói o índice a partir da wiki. É a prova de que o markdown manda: perder o SQLite não perde nada.
@@ -19,6 +19,7 @@ public sealed class Reindex(IWikiStore wiki, IMemoryIndex index)
         var skipped = 0;
         await foreach (var file in wiki.EnumerateAsync(ct))
         {
+            if (file.Path.IsGenerated) continue; // índice e registro são mapas para humanos, não memória
             try
             {
                 await index.UpsertAsync(PageDocument.Parse(file.Scope, file.Path, file.Content, file.ModifiedAt), ct);
@@ -30,6 +31,6 @@ public sealed class Reindex(IWikiStore wiki, IMemoryIndex index)
             }
         }
 
-        return new ReindexResult(pages, skipped);
+        return new ReindexResult(pages, skipped, wiki.LegacyDirectories());
     }
 }

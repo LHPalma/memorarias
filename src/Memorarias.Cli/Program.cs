@@ -6,6 +6,7 @@ using Memorarias.Application.Search;
 using Memorarias.Cli;
 using Memorarias.Cli.Import;
 using Memorarias.Domain.Scopes;
+using Memorarias.Infrastructure.Wiki;
 using Memorarias.Server;
 using Memorarias.Cli.Mcp;
 using Microsoft.Extensions.DependencyInjection;
@@ -31,6 +32,7 @@ try
         "import-claude" => await Commands.ImportClaudeAsync(paths, options),
         "init" => Commands.Init(paths),
         "reindex" => await Commands.ReindexAsync(paths),
+        "migrate-layout" => await Commands.MigrateLayoutAsync(paths, options),
         "search" => await Commands.SearchAsync(paths, options),
         _ => Commands.Help(),
     };
@@ -59,7 +61,11 @@ internal static class Commands
                                            importa o export de memórias do Claude (ou de Markdown do Notion); o mapa diz para onde cada
                                            grupo vai (sem --map só profile, preferences e topics, no perfil global)
               search "texto" [--cwd PASTA] busca no projeto da pasta e no perfil global
-              reindex                      reconstrói o índice SQLite a partir da wiki
+              reindex                      reconstrói o índice SQLite a partir da wiki e atualiza os _index.md
+              migrate-layout [--map ARQUIVO] [--dry-run]
+                                           move as pastas antigas (workspace/projeto) para workspace/projetos|areas/projeto;
+                                           o mapa diz quais são areas ("workspace/nome => areas"), o resto vira projetos.
+                                           Pare o servidor antes
 
             Dados em ~/.memorarias (ou MEMORARIAS_HOME). Porta padrão 47474 (ou MEMORARIAS_PORT).
             LLM da consolidação: MEMORARIAS_LLM=claude-cli|anthropic|none (padrão: o claude do PATH, depois ANTHROPIC_API_KEY)
@@ -140,12 +146,17 @@ internal static class Commands
         foreach (var item in plan.Items)
         {
             var result = await server.PostAsync<ImportResult>(
-                "/api/import", new { item.Workspace, item.Project, item.Path, item.Title, item.Body, item.Tags }, CancellationToken.None)
+                "/api/import", new { item.Workspace, item.Project, item.Kind, item.Path, item.Title, item.Body, item.Tags }, CancellationToken.None)
                 ?? throw new MemoryApiException("resposta vazia do servidor");
             if (result.Changed) created++; else unchanged++;
         }
 
         Console.WriteLine($"Importadas {created} página(s); {unchanged} já estavam iguais.");
+
+        // Mapas (_index.md) e registro (_log.md) de cada escopo tocado, uma vez só no fim (não a cada página).
+        var touched = plan.Items.Select(i => new { i.Workspace, i.Project, i.Kind }).Distinct().ToArray();
+        var note = $"importação de {ImportPlanner.CleanSourceLabel(options.Option("source"), defaultLabel)}: {plan.Items.Count} página(s) no plano, {created} nova(s) ou alterada(s)";
+        await server.PostAsync<object>("/api/indexes", new { note, scopes = touched }, CancellationToken.None);
         return 0;
     }
 
@@ -201,7 +212,67 @@ internal static class Commands
         await using var services = new ServiceCollection().AddMemorarias(paths).BuildServiceProvider();
         var result = await services.GetRequiredService<Reindex>().ExecuteAsync();
         Console.WriteLine($"{result.Pages} páginas indexadas, {result.Skipped} ignoradas.");
+        PrintLegacy(result.LegacyDirectories);
+
+        var maps = await services.GetRequiredService<RebuildIndexes>().ExecuteAsync();
+        Console.WriteLine($"Mapas: {maps.Written} arquivo(s) _index.md gravado(s), {maps.Removed} removido(s).");
         return 0;
+    }
+
+    private static void PrintLegacy(IReadOnlyList<string> legacy)
+    {
+        if (legacy.Count == 0) return;
+        Console.WriteLine($"Atenção: {legacy.Count} pasta(s) no layout antigo ficaram fora do índice: {string.Join(", ", legacy)}. Rode `memorarias migrate-layout`.");
+    }
+
+    public static async Task<int> MigrateLayoutAsync(MemorariasPaths paths, Args options)
+    {
+        var map = options.Option("map") is { Length: > 0 } file
+            ? LayoutMigration.ParseMap(await File.ReadAllTextAsync(file, Encoding.UTF8))
+            : new Dictionary<string, ScopeCategory>();
+        var plan = LayoutMigration.Plan(paths.Wiki, map);
+
+        foreach (var move in plan.Moves) Console.WriteLine($"{move.From}  ->  {move.To}  ({move.Pages} página(s))");
+        foreach (var problem in plan.Problems) Console.Error.WriteLine($"problema: {problem}");
+        Console.WriteLine($"{plan.Moves.Count} pasta(s) a mover, {plan.Moves.Sum(m => m.Pages)} página(s).");
+        if (plan.Problems.Count > 0) { Console.Error.WriteLine("Nada foi movido. Resolva os problemas acima e rode de novo."); return 1; }
+        if (plan.Moves.Count == 0) { Console.WriteLine("Nada a migrar: a wiki já está no layout novo."); return 0; }
+        if (options.Flag("dry-run")) { Console.WriteLine("Simulação: nada foi movido."); return 0; }
+
+        // Mover pastas com o servidor escrevendo corrompe o índice e o git; quem tem a porta aberta é ele.
+        if (ServerIsRunning(MemorariasPaths.ResolvePort()))
+        {
+            Console.Error.WriteLine("O servidor do memorarias está rodando. Pare-o (e feche os agentes que o usam) antes de migrar.");
+            return 1;
+        }
+
+        LayoutMigration.Apply(paths.Wiki, plan);
+        await using var services = new ServiceCollection().AddMemorarias(paths).BuildServiceProvider();
+        var wiki = services.GetRequiredService<IWikiStore>();
+        var commit = await wiki.CheckpointAsync($"migrate layout: {plan.Moves.Count} pasta(s) para workspace/tipo/nome", CancellationToken.None);
+        Console.WriteLine($"Movidas {plan.Moves.Count} pasta(s)" + (commit is null ? "." : $"; commit {commit[..7]} na wiki (sem push)."));
+
+        var reindex = await services.GetRequiredService<Reindex>().ExecuteAsync();
+        Console.WriteLine($"{reindex.Pages} páginas indexadas, {reindex.Skipped} ignoradas.");
+        PrintLegacy(reindex.LegacyDirectories);
+
+        var log = plan.Moves.Select(m => new LogEntry(Scope.ForProject(m.Workspace, m.Name, m.Category), $"layout migrado de {m.From} para {m.To} ({m.Pages} página(s))")).ToList();
+        var maps = await services.GetRequiredService<RebuildIndexes>().ExecuteAsync(log);
+        Console.WriteLine($"Mapas: {maps.Written} arquivo(s) _index.md gravado(s), {maps.Removed} removido(s).");
+        return 0;
+    }
+
+    private static bool ServerIsRunning(int port)
+    {
+        try
+        {
+            using var client = new System.Net.Sockets.TcpClient();
+            return client.ConnectAsync("127.0.0.1", port).Wait(TimeSpan.FromMilliseconds(500)) && client.Connected;
+        }
+        catch (Exception)
+        {
+            return false;
+        }
     }
 
     public static async Task<int> SearchAsync(MemorariasPaths paths, Args options)

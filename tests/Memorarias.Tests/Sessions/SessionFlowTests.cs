@@ -33,7 +33,7 @@ public class SessionFlowTests : IDisposable
         Assert.NotNull(page);
         Assert.Contains("criar o endpoint de hooks", page.Body);
         Assert.Contains("`src/Hook.cs`", page.Body);
-        Assert.True(File.Exists(_h.Dir.Combine("wiki", "forte", "firc", "sessions", "s1.md")));
+        Assert.True(File.Exists(_h.Dir.Combine("wiki", "forte", "projetos", "firc", "sessions", "s1.md")));
         var session = await _h.Sessions.GetSessionAsync(SessionId.Parse("s1"), default);
         Assert.True(session!.IsEnded);
         Assert.NotNull(await _h.Sessions.GetOpenHandoffAsync(Firc, null, default));
@@ -124,7 +124,7 @@ public class SessionFlowTests : IDisposable
         await _h.Ingest.ExecuteAsync(_h.Event("PostToolUse", "s1", _cwd, tool: "Bash", target: "export TOKEN=ghp_abcdefghijklmnopqrstuvwxyz0123456789"));
         await _h.Ingest.ExecuteAsync(_h.Event("SessionEnd", "s1", _cwd));
 
-        var onDisk = await File.ReadAllTextAsync(_h.Dir.Combine("wiki", "forte", "firc", "sessions", "s1.md"));
+        var onDisk = await File.ReadAllTextAsync(_h.Dir.Combine("wiki", "forte", "projetos", "firc", "sessions", "s1.md"));
         var observations = await _h.Sessions.GetObservationsAsync(SessionId.Parse("s1"), 100, default);
 
         Assert.DoesNotContain("abcdefghijklmnop", onDisk);
@@ -218,5 +218,40 @@ public class SessionFlowTests : IDisposable
         var again = await _h.Ingest.ExecuteAsync(_h.Event("SessionStart", "s1", _cwd));
 
         Assert.DoesNotContain("meu trabalho", again.AdditionalContext ?? "");
+    }
+}
+
+public class SessionContextFoldersTests : IDisposable
+{
+    private readonly Harness _h = new();
+    private static readonly Scope Conhecimento = Scope.ForProject("pessoal", "conhecimento", ScopeCategory.Areas);
+
+    public void Dispose() => _h.Dispose();
+
+    [Fact]
+    public async Task Pasta_grande_aparece_com_a_contagem_e_nao_com_titulos()
+    {
+        for (var i = 1; i <= 11; i++)
+            await _h.WritePage.ExecuteAsync(new Memorarias.Application.Pages.WritePageCommand(Conhecimento, $"concepts/musica/p{i:00}.md", $"Banda {i:00}", "x"));
+        await _h.WritePage.ExecuteAsync(new Memorarias.Application.Pages.WritePageCommand(Conhecimento, "concepts/solta.md", "Página solta", "x"));
+
+        var context = await _h.Context.ExecuteAsync(Conhecimento, SessionId.Parse("s1"));
+
+        Assert.Contains("- Pasta `concepts/musica/`: 11 páginas", context);
+        Assert.Contains("- Página solta (`concepts/solta.md`)", context);
+        Assert.DoesNotContain("Banda 05", context);
+    }
+
+    [Fact]
+    public async Task Paginas_soltas_alem_do_limite_viram_uma_linha_de_resto()
+    {
+        for (var i = 1; i <= BuildSessionContext.SectionTitles + 3; i++)
+            await _h.WritePage.ExecuteAsync(new Memorarias.Application.Pages.WritePageCommand(Conhecimento, $"concepts/n{i:00}.md", $"Nota {i:00}", "x"));
+
+        var context = await _h.Context.ExecuteAsync(Conhecimento, SessionId.Parse("s1"));
+
+        Assert.Contains("… e mais 3 páginas soltas em `concepts/`", context);
+        Assert.Contains("Nota 06", context);
+        Assert.DoesNotContain("Nota 07", context);
     }
 }

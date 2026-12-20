@@ -1,11 +1,15 @@
 using System.Text;
 using System.Text.RegularExpressions;
+using Memorarias.Domain.Scopes;
 
 namespace Memorarias.Cli.Import;
 
-public sealed record ImportItem(string? Workspace, string? Project, string Path, string Title, string Body, IReadOnlyList<string> Tags, string Source)
+public sealed record ImportItem(string? Workspace, string? Project, ScopeCategory Category, string Path, string Title, string Body, IReadOnlyList<string> Tags, string Source)
 {
-    public string Destination => Workspace is null ? $"global/{Path}" : $"{Workspace}/{Project}/{Path}";
+    public string Destination => Workspace is null ? $"global/{Path}" : $"{Workspace}/{Category.DirectoryName()}/{Project}/{Path}";
+
+    /// <summary>Nome do tipo (<c>projetos</c>/<c>areas</c>) para enviar ao servidor; nulo no perfil global.</summary>
+    public string? Kind => Workspace is null ? null : Category.DirectoryName();
 }
 
 public sealed record ImportPlan(IReadOnlyList<ImportItem> Items, IReadOnlyList<string> Unmapped, IReadOnlyList<string> Conflicts, IReadOnlyList<string> Ignored);
@@ -30,32 +34,106 @@ public static partial class ImportPlanner
         return cleaned.Length == 0 ? fallback : cleaned;
     }
 
+    /// <summary>Quando uma seção de um escopo passa disto, as páginas passam a ser agrupadas em subpastas pela pasta de origem no export.</summary>
+    public const int GroupThreshold = 12;
+
     public static ImportPlan Plan(IReadOnlyList<ExportFile> files, ImportMap map, string? exportDate, string sourceLabel = ClaudeSource)
     {
-        var items = new List<ImportItem>();
         var unmapped = new List<string>();
-        var conflicts = new List<string>();
         var ignored = new List<string>();
-        var taken = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var candidates = new List<Candidate>();
 
         foreach (var file in files)
         {
-            var target = map.Resolve(file.RelativePath);
-            if (target is null) { unmapped.Add(file.RelativePath); continue; }
-            if (target.Ignore) { ignored.Add(file.RelativePath); continue; }
+            if (map.Match(file.RelativePath) is not { } match) { unmapped.Add(file.RelativePath); continue; }
+            if (match.Target.Ignore) { ignored.Add(file.RelativePath); continue; }
 
-            var item = Build(file, target, exportDate, sourceLabel);
-            if (taken.TryGetValue(item.Destination, out var other))
-            {
-                conflicts.Add($"{file.RelativePath} e {other} caem no mesmo lugar ({item.Destination})");
-                continue;
-            }
-
-            taken[item.Destination] = file.RelativePath;
-            items.Add(item);
+            var (group, parent) = FoldersOf(file.RelativePath, match.Prefix);
+            candidates.Add(new Candidate(file, match.Target, match.Prefix, group, parent));
         }
 
+        // Num export do Notion, "Tema.md" e a pasta "Tema/" andam juntas: a página do tema entra na subpasta dos filhos.
+        var folders = candidates.Where(c => c.Group is not null).Select(c => (c.Prefix, Folder: c.Group!)).ToHashSet();
+        for (var i = 0; i < candidates.Count; i++)
+        {
+            var c = candidates[i];
+            var stem = Path.GetFileNameWithoutExtension(c.File.RelativePath);
+            if (c.Group is null && !c.Target.IsGlobal && folders.Contains((c.Prefix, stem)) && IsDirectlyUnder(c.File.RelativePath, c.Prefix))
+                candidates[i] = c with { Group = stem };
+        }
+
+        // Seção grande demais para ficar solta: as pastas de origem com 2+ páginas viram subpasta (um nível só).
+        var sectionSize = candidates.Where(c => !c.Target.IsGlobal).GroupBy(c => (Scope: c.Target.ToString(), Section: SectionOf(c))).ToDictionary(g => g.Key, g => g.Count());
+        var grouped = candidates
+            .Where(c => !c.Target.IsGlobal && c.Group is not null && sectionSize[(c.Target.ToString(), SectionOf(c))] > GroupThreshold)
+            .GroupBy(c => (Scope: c.Target.ToString(), Section: SectionOf(c), c.Group))
+            .Where(g => g.Count() >= 2)
+            .Select(g => g.Key)
+            .ToHashSet();
+
+        var items = new List<ImportItem>();
+        var conflicts = new List<string>();
+        var taken = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var clash in candidates
+                     .Select(c => (Candidate: c, Folder: grouped.Contains((c.Target.ToString(), SectionOf(c), c.Group)) ? FolderSlug(c.Group!) : null))
+                     .GroupBy(x => Destination(x.Candidate, x.Folder), StringComparer.OrdinalIgnoreCase))
+        {
+            // Nomes iguais em pastas diferentes do export: o nome da pasta de origem desempata.
+            var qualify = clash.Count() > 1 && clash.All(x => x.Candidate.Parent is not null);
+            foreach (var (candidate, folder) in clash)
+            {
+                var item = Build(candidate.File, candidate.Target, exportDate, sourceLabel, folder, qualify ? candidate.Parent : null);
+                if (taken.TryGetValue(item.Destination, out var other))
+                {
+                    conflicts.Add($"{candidate.File.RelativePath} e {other} caem no mesmo lugar ({item.Destination})");
+                    continue;
+                }
+
+                taken[item.Destination] = candidate.File.RelativePath;
+                items.Add(item);
+            }
+        }
+
+        // A ordem do plano segue a do export, não a dos grupos acima.
+        var order = files.Select((f, i) => (f.RelativePath, i)).ToDictionary(x => x.RelativePath, x => x.i, StringComparer.Ordinal);
+        items = [.. items.OrderBy(i => order[i.Source])];
         return new ImportPlan(items, unmapped, conflicts, ignored);
+    }
+
+    private sealed record Candidate(ExportFile File, ImportTarget Target, string Prefix, string? Group, string? Parent);
+
+    /// <summary>Primeira pasta e pasta imediata do arquivo, contadas depois do prefixo do mapa (nulas se o arquivo está direto nele).</summary>
+    private static (string? Group, string? Parent) FoldersOf(string relativePath, string prefix)
+    {
+        var rest = relativePath.Length > prefix.Length ? relativePath[(prefix.Length + 1)..] : string.Empty;
+        var folders = rest.Split('/').SkipLast(1).ToArray();
+        return folders.Length == 0 ? (null, null) : (folders[0], folders[^1]);
+    }
+
+    /// <summary>Nome curto da subpasta: só o que vem antes do " — " ("Filosofia — Cinismo, Sátira…" vira "filosofia").</summary>
+    private static string FolderSlug(string folder)
+    {
+        var dash = folder.IndexOf(" — ", StringComparison.Ordinal);
+        var short_ = dash > 0 ? Slug(folder[..dash]) : string.Empty;
+        return short_.Length > 0 && short_ != "pagina" ? short_ : Slug(folder);
+    }
+
+    private static bool IsDirectlyUnder(string relativePath, string prefix) =>
+        relativePath.Length > prefix.Length && !relativePath[(prefix.Length + 1)..].Contains('/');
+
+    private static string SectionOf(Candidate c) => c.Target.Section ?? DefaultSection(c.File, Slug(c.File.Name));
+
+    private static string DefaultSection(ExportFile file, string slug) =>
+        RuleNames.Contains(slug) || file.Type == "feedback" ? "_rules"
+        : slug.StartsWith("decisions", StringComparison.Ordinal) ? "decisions"
+        : "concepts";
+
+    private static string Destination(Candidate c, string? folder)
+    {
+        var slug = Slug(c.File.Name);
+        var name = c.Target.IsGlobal ? $"profile/{slug}.md" : $"{SectionOf(c)}/{(folder is null ? "" : folder + "/")}{slug}.md";
+        return c.Target.IsGlobal ? $"global/{name}" : $"{c.Target}/{name}";
     }
 
     /// <summary>Tag de origem: a do export do Claude é a original; Notion e o resto ganham a sua.</summary>
@@ -64,9 +142,9 @@ public static partial class ImportPlanner
             : sourceLabel == NotionExport.SourceLabel ? "importado-notion"
             : "importado";
 
-    private static ImportItem Build(ExportFile file, ImportTarget target, string? exportDate, string sourceLabel)
+    private static ImportItem Build(ExportFile file, ImportTarget target, string? exportDate, string sourceLabel, string? folder, string? qualifier)
     {
-        var slug = Slug(file.Name);
+        var slug = Slug(qualifier is null ? file.Name : $"{qualifier}-{file.Name}");
         var root = file.RelativePath.IndexOf('/') < 0;
         var kind = file.RelativePath.StartsWith("topics/", StringComparison.OrdinalIgnoreCase) ? "topico"
             : file.RelativePath.Contains("areas/", StringComparison.OrdinalIgnoreCase) ? "area"
@@ -83,11 +161,8 @@ public static partial class ImportPlanner
         else
         {
             // "feedback" é como o Claude Code marca as instruções do usuário sobre o jeito de trabalhar.
-            var section = target.Section
-                ?? (RuleNames.Contains(slug) || file.Type == "feedback" ? "_rules"
-                    : slug.StartsWith("decisions", StringComparison.Ordinal) ? "decisions"
-                    : "concepts");
-            path = $"{section}/{slug}.md";
+            var section = target.Section ?? DefaultSection(file, Slug(file.Name));
+            path = $"{section}/{(folder is null ? "" : folder + "/")}{slug}.md";
         }
 
         var title = TitleOf(file);
@@ -97,7 +172,7 @@ public static partial class ImportPlanner
         body.Append(file.Body.Length > 0 ? file.Body : "(sem conteúdo)");
         body.Append($"\n\n> Fonte: {sourceLabel}").Append(exportDate is null ? "" : $" ({exportDate})").Append($", `{file.RelativePath}`");
 
-        return new ImportItem(target.Workspace, target.Project, path, title, body.ToString(), [OriginTag(sourceLabel), kind], file.RelativePath);
+        return new ImportItem(target.Workspace, target.Project, target.Category, path, title, body.ToString(), [OriginTag(sourceLabel), kind], file.RelativePath);
     }
 
     /// <summary>Título curto: a descrição até o primeiro " — " (ou cortada em palavra); sem descrição, o nome do arquivo.</summary>

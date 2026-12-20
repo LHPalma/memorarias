@@ -15,8 +15,8 @@ public sealed class SqliteSessionStore(SqliteDatabase database) : ISessionStore
             {
                 insert.Transaction = transaction;
                 insert.CommandText = """
-                    INSERT INTO sessions (id, agent, workspace, project, started_at, last_activity_at)
-                    VALUES ($id, $agent, $w, $p, $now, $now)
+                    INSERT INTO sessions (id, agent, workspace, category, project, started_at, last_activity_at)
+                    VALUES ($id, $agent, $w, $c, $p, $now, $now)
                     ON CONFLICT (id) DO UPDATE SET
                         last_activity_at = excluded.last_activity_at,
                         ended_at = CASE WHEN $reopen = 1 THEN NULL ELSE sessions.ended_at END,
@@ -25,6 +25,7 @@ public sealed class SqliteSessionStore(SqliteDatabase database) : ISessionStore
                 insert.Parameters.AddWithValue("$id", id.Value);
                 insert.Parameters.AddWithValue("$agent", agent.ToString());
                 insert.Parameters.AddWithValue("$w", scope.Workspace);
+                insert.Parameters.AddWithValue("$c", scope.Category.DirectoryName());
                 insert.Parameters.AddWithValue("$p", scope.Project);
                 insert.Parameters.AddWithValue("$now", Format(now));
                 insert.Parameters.AddWithValue("$reopen", reopenIfEnded ? 1 : 0);
@@ -94,16 +95,17 @@ public sealed class SqliteSessionStore(SqliteDatabase database) : ISessionStore
             // CAS: só quem encontra a sessão aberta consegue encerrar; as demais chamadas viram no-op.
             using var end = connection.CreateCommand();
             end.Transaction = transaction;
-            end.CommandText = "UPDATE sessions SET ended_at = $at WHERE id = $id AND ended_at IS NULL RETURNING workspace, project";
+            end.CommandText = "UPDATE sessions SET ended_at = $at WHERE id = $id AND ended_at IS NULL RETURNING workspace, category, project";
             end.Parameters.AddWithValue("$at", Format(at));
             end.Parameters.AddWithValue("$id", id.Value);
 
-            string workspace, project;
+            string workspace, category, project;
             using (var reader = end.ExecuteReader())
             {
                 if (!reader.Read()) return false;
                 workspace = reader.GetString(0);
-                project = reader.GetString(1);
+                category = reader.GetString(1);
+                project = reader.GetString(2);
             }
 
             if (handoffSummary.Length > 0)
@@ -111,13 +113,14 @@ public sealed class SqliteSessionStore(SqliteDatabase database) : ISessionStore
                 using var handoff = connection.CreateCommand();
                 handoff.Transaction = transaction;
                 handoff.CommandText = """
-                    INSERT INTO handoffs (session_id, workspace, project, summary, created_at)
-                    VALUES ($id, $w, $p, $summary, $at)
+                    INSERT INTO handoffs (session_id, workspace, category, project, summary, created_at)
+                    VALUES ($id, $w, $c, $p, $summary, $at)
                     ON CONFLICT (session_id) DO UPDATE SET
                         summary = excluded.summary, created_at = excluded.created_at, consumed_at = NULL
                     """;
                 handoff.Parameters.AddWithValue("$id", id.Value);
                 handoff.Parameters.AddWithValue("$w", workspace);
+                handoff.Parameters.AddWithValue("$c", category);
                 handoff.Parameters.AddWithValue("$p", project);
                 handoff.Parameters.AddWithValue("$summary", handoffSummary);
                 handoff.Parameters.AddWithValue("$at", Format(at));
@@ -163,7 +166,7 @@ public sealed class SqliteSessionStore(SqliteDatabase database) : ISessionStore
         using var connection = database.OpenReader();
         using var command = connection.CreateCommand();
         command.CommandText = """
-            SELECT id, agent, workspace, project, started_at, last_activity_at, ended_at FROM sessions
+            SELECT id, agent, workspace, category, project, started_at, last_activity_at, ended_at FROM sessions
             WHERE ended_at IS NOT NULL AND consolidated_at IS NULL
             ORDER BY ended_at, id LIMIT $limit
             """;
@@ -175,10 +178,10 @@ public sealed class SqliteSessionStore(SqliteDatabase database) : ISessionStore
             result.Add(new Session(
                 SessionId.Parse(reader.GetString(0)),
                 Enum.Parse<AgentKind>(reader.GetString(1)),
-                Scope.FromDirectories(reader.GetString(2), reader.GetString(3)),
-                Parse(reader.GetString(4)),
+                ScopeFrom(reader.GetString(2), reader.GetString(3), reader.GetString(4)),
                 Parse(reader.GetString(5)),
-                Parse(reader.GetString(6))));
+                Parse(reader.GetString(6)),
+                Parse(reader.GetString(7))));
         return Task.FromResult<IReadOnlyList<Session>>(result);
     }
 
@@ -197,11 +200,14 @@ public sealed class SqliteSessionStore(SqliteDatabase database) : ISessionStore
             return 0;
         }, ct);
 
+    private static Scope ScopeFrom(string workspace, string category, string project) =>
+        Scope.FromDirectories(workspace, ScopeCategories.TryParse(category, out var parsed) ? parsed : ScopeCategory.Projects, project);
+
     private static Session? ReadSession(SqliteConnection connection, SqliteTransaction? transaction, SessionId id)
     {
         using var command = connection.CreateCommand();
         command.Transaction = transaction;
-        command.CommandText = "SELECT agent, workspace, project, started_at, last_activity_at, ended_at FROM sessions WHERE id = $id";
+        command.CommandText = "SELECT agent, workspace, category, project, started_at, last_activity_at, ended_at FROM sessions WHERE id = $id";
         command.Parameters.AddWithValue("$id", id.Value);
         using var reader = command.ExecuteReader();
         if (!reader.Read()) return null;
@@ -209,10 +215,10 @@ public sealed class SqliteSessionStore(SqliteDatabase database) : ISessionStore
         return new Session(
             id,
             Enum.Parse<AgentKind>(reader.GetString(0)),
-            Scope.FromDirectories(reader.GetString(1), reader.GetString(2)),
-            Parse(reader.GetString(3)),
+            ScopeFrom(reader.GetString(1), reader.GetString(2), reader.GetString(3)),
             Parse(reader.GetString(4)),
-            reader.IsDBNull(5) ? null : Parse(reader.GetString(5)));
+            Parse(reader.GetString(5)),
+            reader.IsDBNull(6) ? null : Parse(reader.GetString(6)));
     }
 
     private static string Format(DateTimeOffset value) => value.UtcDateTime.ToString("O", CultureInfo.InvariantCulture);

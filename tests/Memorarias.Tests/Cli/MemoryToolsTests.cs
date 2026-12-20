@@ -41,10 +41,10 @@ public sealed class MemoryToolsTests : IAsyncLifetime
     public async Task Escrever_buscar_ler_e_listar_pelo_agente()
     {
         var saved = await _tools.WritePage("decisions/sqlite.md", "Usar SQLite", "O índice é derivado da wiki.", ["arq"]);
-        Assert.Contains("Salvo: decisions/sqlite.md (versão 1) em forte/firc", saved);
+        Assert.Contains("Salvo: decisions/sqlite.md (versão 1) em forte/projetos/firc", saved);
 
         var search = await _tools.Search("índice derivado");
-        Assert.Contains("Projeto forte/firc: 1 resultado(s)", search);
+        Assert.Contains("Projeto forte/projetos/firc: 1 resultado(s)", search);
         Assert.Contains("decisions/sqlite.md", search);
 
         var page = await _tools.ReadPage("decisions/sqlite.md");

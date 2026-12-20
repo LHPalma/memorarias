@@ -58,8 +58,8 @@ public static partial class NotionExport
         text = text.Replace("\r\n", "\n").Replace('\r', '\n').TrimStart('\uFEFF');
         var fileName = Path.GetFileNameWithoutExtension(segments[^1]);
         var relative = string.Join('/', [.. segments[..^1], fileName + ".md"]);
-        // Pasta pai + nome basta para ser único e curto o bastante para o limite de caminho; páginas soltas na raiz ficam só com o nome.
-        var name = segments.Length > 2 ? $"{segments[^2]}-{fileName}" : fileName;
+        // A hierarquia fica no RelativePath; o planejador decide se vira subpasta e desempata nomes repetidos pela pasta de origem.
+        var name = fileName;
 
         string? title = null;
         var lines = text.Split('\n').ToList();

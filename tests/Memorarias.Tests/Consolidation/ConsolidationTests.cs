@@ -49,8 +49,24 @@ public sealed class ConsolidationTests : IDisposable
         Assert.Contains("Motivo: sem servidor de banco.", page.Body);
         Assert.Contains("> Fontes: sessions/s1.md", page.Body);
         Assert.Contains("consolidado", page.Tags);
-        Assert.True(File.Exists(_h.Dir.Combine("wiki", "forte", "firc", "decisions", "usar-sqlite.md")));
+        Assert.True(File.Exists(_h.Dir.Combine("wiki", "forte", "projetos", "firc", "decisions", "usar-sqlite.md")));
         Assert.Empty(await _h.Sessions.GetPendingConsolidationAsync(10, default));
+    }
+
+    [Fact]
+    public async Task Consolidacao_que_grava_deixa_uma_linha_no_log_do_escopo_e_a_simulacao_nao()
+    {
+        await RunSession("s1", "vamos usar sqlite");
+        _h.Llm.Handler = _ => Reply(Page("decisions/usar-sqlite.md", "Usar SQLite", "Decisão: SQLite como índice derivado."));
+        var log = _h.Dir.Combine("wiki", "forte", "projetos", "firc", "_log.md");
+
+        await _h.Consolidate.ExecuteAsync(dryRun: true);
+        Assert.False(File.Exists(log));
+
+        await _h.Consolidate.ExecuteAsync();
+        var text = await File.ReadAllTextAsync(log);
+        Assert.Contains("consolidação de 1 sessão(ões): 1 página(s) (`decisions/usar-sqlite.md`)", text);
+        Assert.Contains("2026-12-20 16:00 UTC", text);
     }
 
     [Fact]

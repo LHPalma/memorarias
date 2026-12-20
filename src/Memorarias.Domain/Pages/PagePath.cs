@@ -8,6 +8,11 @@ public readonly record struct PagePath
 {
     public const int MaxLength = 200;
 
+    /// <summary>Nomes que só o sistema escreve: o mapa da pasta (<c>_index.md</c>) e o registro append-only (<c>_log.md</c>).</summary>
+    public const string IndexFileName = "_index.md";
+
+    public const string LogFileName = "_log.md";
+
     public string Value { get; }
 
     private PagePath(string value) => Value = value;
@@ -53,6 +58,15 @@ public readonly record struct PagePath
 
     /// <summary>Primeiro segmento: concepts, decisions, gotchas, procedures, sessions, _rules...</summary>
     public string Section => Value.Contains('/') ? Value[..Value.IndexOf('/')] : string.Empty;
+
+    /// <summary>Arquivo gerado pelo sistema (índice ou registro): não é memória, não entra na busca e ninguém grava por cima.</summary>
+    public bool IsGenerated => IsGeneratedName(Value);
+
+    public static bool IsGeneratedName(string path)
+    {
+        var name = path[(path.LastIndexOf('/') + 1)..];
+        return name.Equals(IndexFileName, StringComparison.OrdinalIgnoreCase) || name.Equals(LogFileName, StringComparison.OrdinalIgnoreCase);
+    }
 
     public override string ToString() => Value;
 }

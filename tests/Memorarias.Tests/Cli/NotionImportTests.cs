@@ -81,4 +81,86 @@ public sealed class NotionImportTests : IDisposable
 
         Assert.Equal("Sem titulo", Assert.Single(files).Title);
     }
+
+    private static ExportFile Nota(string pasta, string nome) => new($"Base/{pasta}/{nome}.md", nome, null, [], "corpo", null, nome);
+
+    [Fact]
+    public void Secao_grande_agrupa_pelas_pastas_de_origem_e_deixa_soltas_as_de_uma_pagina()
+    {
+        var musica = Enumerable.Range(1, 8).Select(i => Nota("🎵 Música", $"Banda {i}"));
+        var jogos = Enumerable.Range(1, 5).Select(i => Nota("🎮 Jogos", $"Jogo {i}"));
+        var unica = Nota("⚖️ Direito", "Processo");
+
+        var plan = ImportPlanner.Plan([.. musica, .. jogos, unica], ImportMap.Parse("Base => pessoal/areas/conhecimento"), null, NotionExport.SourceLabel);
+
+        Assert.Empty(plan.Conflicts);
+        Assert.All(plan.Items.Where(i => i.Source.Contains("Música")), i => Assert.StartsWith("concepts/musica/banda-", i.Path));
+        Assert.All(plan.Items.Where(i => i.Source.Contains("Jogos")), i => Assert.StartsWith("concepts/jogos/jogo-", i.Path));
+        Assert.Equal("concepts/processo.md", plan.Items.Single(i => i.Source.Contains("Direito")).Path);
+        Assert.All(plan.Items, i => Assert.Equal(Memorarias.Domain.Scopes.ScopeCategory.Areas, i.Category));
+        Assert.Equal("areas", plan.Items[0].Kind);
+        Assert.All(plan.Items, i => Assert.True(Memorarias.Domain.Pages.PagePath.TryParse(i.Path, out _, out _)));
+    }
+
+    [Fact]
+    public void Secao_pequena_fica_solta_mesmo_com_pastas_na_origem()
+    {
+        var files = Enumerable.Range(1, ImportPlanner.GroupThreshold).Select(i => Nota("🎵 Música", $"Banda {i}")).ToList();
+
+        var plan = ImportPlanner.Plan(files, ImportMap.Parse("Base => w/p"), null, NotionExport.SourceLabel);
+
+        Assert.All(plan.Items, i => Assert.StartsWith("concepts/banda-", i.Path));
+    }
+
+    [Fact]
+    public void Pagina_do_tema_entra_na_subpasta_dos_filhos()
+    {
+        var files = Enumerable.Range(1, ImportPlanner.GroupThreshold).Select(i => Nota("🎵 Música", $"Banda {i}")).ToList();
+        files.Add(new ExportFile("Base/🎵 Música.md", "🎵 Música", null, [], "índice", null, "🎵 Música"));
+
+        var plan = ImportPlanner.Plan(files, ImportMap.Parse("Base => w/p"), null, NotionExport.SourceLabel);
+
+        Assert.Equal("concepts/musica/musica.md", plan.Items.Single(i => i.Source == "Base/🎵 Música.md").Path);
+    }
+
+    [Fact]
+    public void Nome_repetido_em_pastas_pequenas_e_desempatado_pela_pasta_de_origem()
+    {
+        var plan = ImportPlanner.Plan([Nota("História SP", "Resumo"), Nota("História da Europa", "Resumo")], ImportMap.Parse("Base => pessoal/conhecimento"), null, NotionExport.SourceLabel);
+
+        Assert.Empty(plan.Conflicts);
+        Assert.Equal(["concepts/historia-sp-resumo.md", "concepts/historia-da-europa-resumo.md"], plan.Items.Select(i => i.Path));
+    }
+
+    [Fact]
+    public void Plano_segue_a_ordem_do_export_mesmo_com_subpastas()
+    {
+        var files = Enumerable.Range(1, ImportPlanner.GroupThreshold + 1).Select(i => Nota("Grande", $"N{i:00}")).Append(Nota("Pequena", "Solta")).ToList();
+
+        var plan = ImportPlanner.Plan(files, ImportMap.Parse("Base => w/p"), null, NotionExport.SourceLabel);
+
+        Assert.Equal(files.Select(f => f.RelativePath), plan.Items.Select(i => i.Source));
+    }
+
+    [Theory]
+    [InlineData("pessoal/areas/musica", "pessoal/areas/musica")]
+    [InlineData("pessoal/projetos/app", "pessoal/projetos/app")]
+    [InlineData("pessoal/app", "pessoal/projetos/app")]
+    public void Mapa_aceita_o_tipo_no_destino(string destino, string esperado) =>
+        Assert.Equal(esperado, ImportMap.Parse($"x => {destino}").Resolve("x/a.md")!.ToString());
+
+    [Fact]
+    public void Mapa_com_tres_partes_exige_o_tipo_no_meio() =>
+        Assert.Throws<Memorarias.Cli.MemoryApiException>(() => ImportMap.Parse("x => a/b/c"));
+
+    [Fact]
+    public void Nome_da_subpasta_usa_so_o_que_vem_antes_do_travessao()
+    {
+        var files = Enumerable.Range(1, 7).Select(i => Nota("🎭 Filosofia — Cinismo, Sátira e Lugar de Fala", $"Tópico {i}"))
+            .Concat(Enumerable.Range(1, 6).Select(i => Nota("🎮 Jogos", $"Jogo {i}"))).ToList();
+
+        var plan = ImportPlanner.Plan(files, ImportMap.Parse("Base => pessoal/areas/conhecimento"), null, NotionExport.SourceLabel);
+
+        Assert.Contains(plan.Items, i => i.Path.StartsWith("concepts/filosofia/topico-", StringComparison.Ordinal));
+    }
 }

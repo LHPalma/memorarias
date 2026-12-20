@@ -33,8 +33,8 @@ public sealed class ClaudeImportTests : IDisposable
         var plan = ImportPlanner.Plan([file, other], ImportMap.Parse("projects/P => w/p"), null);
 
         Assert.Equal("feedback", file.Type);
-        Assert.Contains("w/p/_rules/feedback_x.md", plan.Items.Select(i => i.Destination));
-        Assert.Contains("w/p/concepts/project_y.md", plan.Items.Select(i => i.Destination));
+        Assert.Contains("w/projetos/p/_rules/feedback_x.md", plan.Items.Select(i => i.Destination));
+        Assert.Contains("w/projetos/p/concepts/project_y.md", plan.Items.Select(i => i.Destination));
     }
 
     [Fact]
@@ -57,8 +57,8 @@ public sealed class ClaudeImportTests : IDisposable
             areas/dup.md => ignorar
             """);
 
-        Assert.Equal("forte/firc", map.Resolve("projects/FIRC CRM/overview.md")!.ToString());
-        Assert.Equal("forte/outro", map.Resolve("projects/FIRC CRM/areas/a.md")!.ToString());
+        Assert.Equal("forte/projetos/firc", map.Resolve("projects/FIRC CRM/overview.md")!.ToString());
+        Assert.Equal("forte/projetos/outro", map.Resolve("projects/FIRC CRM/areas/a.md")!.ToString());
         Assert.True(map.Resolve("topics/x.md")!.IsGlobal);
         Assert.True(map.Resolve("areas/dup.md")!.Ignore);
         Assert.Null(map.Resolve("projects/FIRC CRM2/a.md")); // prefixo só vale em fronteira de pasta
@@ -94,10 +94,10 @@ public sealed class ClaudeImportTests : IDisposable
         Assert.Contains("global/profile/perfil.md", paths);
         Assert.Contains("global/profile/preferencias.md", paths);
         Assert.Contains("global/profile/music.md", paths);
-        Assert.Contains("w/p/concepts/a.md", paths);
-        Assert.Contains("w/p/concepts/overview.md", paths);
-        Assert.Contains("w/p/_rules/ways-of-working.md", paths);
-        Assert.Contains("w/p/decisions/decisions-and-learnings.md", paths);
+        Assert.Contains("w/projetos/p/concepts/a.md", paths);
+        Assert.Contains("w/projetos/p/concepts/overview.md", paths);
+        Assert.Contains("w/projetos/p/_rules/ways-of-working.md", paths);
+        Assert.Contains("w/projetos/p/decisions/decisions-and-learnings.md", paths);
 
         var area = plan.Items.Single(i => i.Source == "areas/a.md");
         Assert.Equal("Área de exemplo", area.Title);

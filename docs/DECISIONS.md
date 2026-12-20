@@ -91,3 +91,24 @@ Registro curto do que foi decidido e por quê. Cada item pode ser revisto, mas c
     (`--format notion`): remove o hash de 32 caracteres dos nomes, usa o primeiro `#` como título, ignora as tabelas `.csv`
     e remove as pastas que todo arquivo tem em comum. O mapa ganhou `#seção` no destino (`forte/firc#decisions`) e as memórias
     do Claude Code com `type: feedback` vão para `_rules/`. Nomes de página perdem acentos e emoji (`historia-da-europa-...`).
+
+31. **Escopo com tipo: `workspace/tipo/nome`.** A wiki deixou de ser plana: dentro de cada workspace há `projetos/` (tem repositório;
+    os hooks resolvem pela pasta de trabalho) e `areas/` (estudo, hobby, conhecimento). O tipo faz parte da identidade do escopo
+    (`pessoal/projetos/rugby` e `pessoal/areas/rugby` são escopos diferentes), vem do `.memorarias.toml` (`kind`, padrão `projetos`)
+    e entra nas tabelas do SQLite (migration v4: `pages` foi reconstruída preservando ids, histórico e o FTS; `sessions` e
+    `handoffs` ganharam a coluna com o padrão `projetos`). O perfil global continua em `_global/profile`. Uma pasta no formato antigo
+    não é indexada e o `reindex` avisa; `migrate-layout` move as pastas inteiras (renomeações no git) e recusa tudo se houver problema.
+
+32. **Mapas e registro gerados, fora da busca.** Cada escopo tem `_index.md` ("título — descrição" e contagem; pastas com mais de 12
+    páginas diretas ganham o próprio índice e o do escopo só aponta para elas), cada workspace e a raiz também, e cada escopo tem um
+    `_log.md` só de acréscimos (uma linha por importação ou migração). Ideia tirada do padrão de wiki mantida por LLM (índices
+    gerados por script e uma escada do geral para o específico). São gerados no fim de importação, migração e `reindex`, não a cada
+    página, para não dobrar os commits; conteúdo igual não é regravado. Nomes `_index.md` e `_log.md` são reservados: nenhuma
+    escrita do agente, do import ou do MCP os aceita, e o `Reindex` os ignora. Ficou de fora, de propósito, a cópia imutável
+    `raw/` das fontes: a página importada já é a memória, o git guarda cada versão e a cópia duplicaria dado sensível.
+
+33. **Importação preserva a hierarquia, sem exagero.** Numa seção com mais de 12 páginas, as pastas de origem com 2 ou mais
+    páginas viram subpasta (um nível só, nome curto até o " — "); a página do tema (`Tema.md` ao lado de `Tema/`) entra na pasta
+    dos filhos; pastas de uma página e seções pequenas ficam soltas. Nomes iguais em pastas diferentes são desempatados pelo nome
+    da pasta de origem, e só uma colisão que isso não resolve aborta a importação.
+

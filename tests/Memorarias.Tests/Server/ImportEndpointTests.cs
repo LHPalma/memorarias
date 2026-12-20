@@ -48,9 +48,37 @@ public sealed class ImportEndpointTests : IAsyncLifetime
         var first = await (await _client.PostAsJsonAsync("/api/import", request)).Content.ReadFromJsonAsync<JsonElement>();
         var second = await (await _client.PostAsJsonAsync("/api/import", request)).Content.ReadFromJsonAsync<JsonElement>();
 
-        Assert.Equal("forte/firc", first.GetProperty("scope").GetString());
+        Assert.Equal("forte/projetos/firc", first.GetProperty("scope").GetString());
         Assert.True(first.GetProperty("changed").GetBoolean());
         Assert.False(second.GetProperty("changed").GetBoolean());
+    }
+
+    [Fact]
+    public async Task Tipo_areas_grava_na_pasta_de_areas_e_tipo_invalido_e_recusado()
+    {
+        var area = await (await _client.PostAsJsonAsync("/api/import", new { workspace = "pessoal", project = "musica", kind = "areas", path = "concepts/a.md", title = "A", body = "x" }))
+            .Content.ReadFromJsonAsync<JsonElement>();
+        var invalid = await _client.PostAsJsonAsync("/api/import", new { workspace = "pessoal", project = "musica", kind = "nada", path = "concepts/a.md", title = "A", body = "x" });
+
+        Assert.Equal("pessoal/areas/musica", area.GetProperty("scope").GetString());
+        Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
+    }
+
+    [Fact]
+    public async Task Fim_da_importacao_gera_o_mapa_e_registra_no_log_e_arquivo_gerado_e_recusado()
+    {
+        await _client.PostAsJsonAsync("/api/import", new { workspace = "pessoal", project = "musica", kind = "areas", path = "concepts/a.md", title = "A", body = "texto" });
+
+        var indexes = await _client.PostAsJsonAsync("/api/indexes", new { note = "importação de teste", scopes = new[] { new { workspace = "pessoal", project = "musica", kind = "areas" } } });
+        var bad = await _client.PostAsJsonAsync("/api/indexes", new { scopes = new[] { new { workspace = "pessoal", project = "musica", kind = "nada" } } });
+        var forged = await _client.PostAsJsonAsync("/api/import", new { workspace = "pessoal", project = "musica", kind = "areas", path = "_index.md", title = "x", body = "y" });
+
+        Assert.Equal(HttpStatusCode.OK, indexes.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, bad.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, forged.StatusCode);
+        var wiki = _dir.Combine("home", "wiki", "pessoal", "areas", "musica");
+        Assert.Contains("[A](concepts/a.md)", await File.ReadAllTextAsync(Path.Combine(wiki, "_index.md")));
+        Assert.Contains("importação de teste", await File.ReadAllTextAsync(Path.Combine(wiki, "_log.md")));
     }
 
     [Fact]

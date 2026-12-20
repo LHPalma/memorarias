@@ -59,7 +59,7 @@ public sealed class MemoryApiTests : IAsyncLifetime
     {
         var write = await Call("/api/write", new { path = "decisions/ef.md", title = "Usar EF Core", body = "Migrations no CRM", tags = new[] { "arq" }, cwd = _project });
         Assert.Equal(HttpStatusCode.OK, write.Status);
-        Assert.Equal("forte/firc", write.Body.GetProperty("scope").GetString());
+        Assert.Equal("forte/projetos/firc", write.Body.GetProperty("scope").GetString());
         Assert.Equal(1, write.Body.GetProperty("version").GetInt32());
 
         var read = await Call("/api/read", new { path = "decisions/ef.md", cwd = _project });
@@ -105,7 +105,7 @@ public sealed class MemoryApiTests : IAsyncLifetime
     {
         var result = await Call("/api/write", new { path = "sessions/falsa.md", title = "T", body = "b", cwd = _project });
         Assert.Equal(HttpStatusCode.BadRequest, result.Status);
-        Assert.False(File.Exists(_dir.Combine("home", "wiki", "forte", "firc", "sessions", "falsa.md")));
+        Assert.False(File.Exists(_dir.Combine("home", "wiki", "forte", "projetos", "firc", "sessions", "falsa.md")));
     }
 
     [Theory]

@@ -4,7 +4,7 @@ public static class ImportPrinter
 {
     public static void PrintPlan(ImportPlan plan, IReadOnlyList<string> skipped, TextWriter output)
     {
-        foreach (var group in plan.Items.GroupBy(i => i.Workspace is null ? "global" : $"{i.Workspace}/{i.Project}"))
+        foreach (var group in plan.Items.GroupBy(i => i.Workspace is null ? "global" : $"{i.Workspace}/{i.Kind}/{i.Project}"))
         {
             output.WriteLine($"{group.Key} ({group.Count()})");
             foreach (var item in group) output.WriteLine($"  {item.Path}  <-  {item.Source}");

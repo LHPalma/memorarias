@@ -74,7 +74,7 @@ public sealed class ConsolidateEndpointTests : IAsyncLifetime
         var json = await response.Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal("fake", json.GetProperty("provider").GetString());
         var scope = json.GetProperty("scopes")[0];
-        Assert.Equal("forte/firc", scope.GetProperty("scope").GetString());
+        Assert.Equal("forte/projetos/firc", scope.GetProperty("scope").GetString());
         Assert.Equal("criada", scope.GetProperty("pages")[0].GetProperty("action").GetString());
     }
 

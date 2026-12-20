@@ -18,7 +18,7 @@ public class WikiStoreTests
 
         await store.WriteAsync(Project, PagePath.Parse("concepts/a.md"), "conteudo", default);
 
-        Assert.True(File.Exists(dir.Combine("forte", "firc", "concepts", "a.md")));
+        Assert.True(File.Exists(dir.Combine("forte", "projetos", "firc", "concepts", "a.md")));
         Assert.Equal("conteudo", await store.ReadAsync(Project, PagePath.Parse("concepts/a.md"), default));
         Assert.Null(await store.ReadAsync(Project, PagePath.Parse("concepts/b.md"), default));
     }
@@ -50,7 +50,7 @@ public class WikiStoreTests
         var files = new List<WikiFile>();
         await foreach (var file in store.EnumerateAsync(default)) files.Add(file);
 
-        Assert.Equal(["_global/profile/profile/b.md", "forte/firc/a.md"],
+        Assert.Equal(["_global/profile/profile/b.md", "forte/projetos/firc/a.md"],
             files.Select(f => $"{f.Scope}/{f.Path}").Order().ToArray());
     }
 
@@ -79,11 +79,43 @@ public class WikiStoreTests
         using var dir = new TempDirectory();
         using var outside = new TempDirectory();
         var store = new MarkdownWikiStore(new WikiOptions(dir.Path));
-        Directory.CreateDirectory(dir.Combine("forte"));
-        Directory.CreateSymbolicLink(dir.Combine("forte", "firc"), outside.Path);
+        Directory.CreateDirectory(dir.Combine("forte", "projetos"));
+        Directory.CreateSymbolicLink(dir.Combine("forte", "projetos", "firc"), outside.Path);
 
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
             store.WriteAsync(Project, PagePath.Parse("a.md"), "x", default));
         Assert.Empty(Directory.EnumerateFiles(outside.Path));
+    }
+
+    [Fact]
+    public async Task Areas_ficam_na_propria_pasta_e_sao_enumeradas_com_o_tipo()
+    {
+        using var dir = new TempDirectory();
+        var store = new MarkdownWikiStore(new WikiOptions(dir.Path));
+        var area = Scope.ForProject("pessoal", "musica", ScopeCategory.Areas);
+
+        await store.WriteAsync(area, PagePath.Parse("concepts/a.md"), "1", default);
+
+        Assert.True(File.Exists(dir.Combine("pessoal", "areas", "musica", "concepts", "a.md")));
+        var files = new List<WikiFile>();
+        await foreach (var file in store.EnumerateAsync(default)) files.Add(file);
+        var found = Assert.Single(files);
+        Assert.Equal(ScopeCategory.Areas, found.Scope.Category);
+    }
+
+    [Fact]
+    public async Task Pasta_no_formato_antigo_nao_e_indexada_mas_e_apontada()
+    {
+        using var dir = new TempDirectory();
+        var store = new MarkdownWikiStore(new WikiOptions(dir.Path));
+        Directory.CreateDirectory(dir.Combine("forte", "firc"));
+        File.WriteAllText(dir.Combine("forte", "firc", "a.md"), "antigo");
+        await store.WriteAsync(Scope.ForProject("forte", "icrhub"), PagePath.Parse("a.md"), "novo", default);
+
+        var files = new List<WikiFile>();
+        await foreach (var file in store.EnumerateAsync(default)) files.Add(file);
+
+        Assert.Equal(["forte/projetos/icrhub/a.md"], files.Select(f => $"{f.Scope}/{f.Path}"));
+        Assert.Equal(["forte/firc"], store.LegacyDirectories());
     }
 }

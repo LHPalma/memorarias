@@ -24,6 +24,7 @@ public sealed class Harness : IDisposable
     public WritePage WritePage { get; }
     public SearchMemory Search { get; }
     public Reindex Reindex { get; }
+    public RebuildIndexes Rebuild { get; }
     public EndSession EndSession { get; }
     public BuildSessionContext Context { get; }
     public IngestHookEvent Ingest { get; }
@@ -39,10 +40,11 @@ public sealed class Harness : IDisposable
         WritePage = new WritePage(Wiki, Index, Clock);
         Search = new SearchMemory(Index);
         Reindex = new Reindex(Wiki, Index);
+        Rebuild = new RebuildIndexes(Wiki, Clock);
         EndSession = new EndSession(Sessions, WritePage, Clock);
         Context = new BuildSessionContext(Index, Sessions, Clock);
         Ingest = new IngestHookEvent(Sessions, Scopes, EndSession, Context, Clock);
-        Consolidate = new Consolidate(Sessions, Index, WritePage, Llm, Clock);
+        Consolidate = new Consolidate(Sessions, Index, WritePage, Llm, Clock, Wiki);
     }
 
     /// <summary>Cria uma pasta de projeto com o marcador .memorarias.toml e devolve o caminho.</summary>

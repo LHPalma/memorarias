@@ -30,6 +30,7 @@ public sealed class WritePage(IWikiStore wiki, IMemoryIndex index, TimeProvider 
     public async Task<WritePageResult> ExecuteAsync(WritePageCommand command, CancellationToken ct = default)
     {
         var path = PagePath.Parse(command.Path);
+        if (path.IsGenerated) throw new ArgumentException($"{PagePath.IndexFileName} e {PagePath.LogFileName} são gerados pelo sistema", nameof(command));
         var title = Sanitizer.Clean(command.Title, MaxTitleLength).Replace('\n', ' ').Trim();
         var body = Page.NormalizeBody(Sanitizer.Clean(command.Body, MaxBodyLength));
         if (title.Length == 0) title = PageDocument.TitleFromPath(path);

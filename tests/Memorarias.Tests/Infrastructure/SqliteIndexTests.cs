@@ -150,4 +150,59 @@ public class SqliteIndexTests : IDisposable
 
         Assert.ThrowsAny<Exception>(() => new SqliteDatabase(path));
     }
+
+    [Fact]
+    public async Task Mesmo_nome_em_tipos_diferentes_nao_se_mistura()
+    {
+        var projeto = Scope.ForProject("pessoal", "rugby");
+        var area = Scope.ForProject("pessoal", "rugby", ScopeCategory.Areas);
+        await _index.UpsertAsync(Make(projeto, "concepts/a.md", "Do projeto", "treino de velocidade"), default);
+        await _index.UpsertAsync(Make(area, "concepts/a.md", "Da area", "treino de velocidade"), default);
+
+        Assert.Equal("Do projeto", (await _index.GetAsync(projeto, PagePath.Parse("concepts/a.md"), default))!.Title);
+        Assert.Equal("Da area", (await _index.GetAsync(area, PagePath.Parse("concepts/a.md"), default))!.Title);
+        Assert.Equal(["Da area"], (await _index.SearchAsync(new SearchQuery("velocidade", area), default)).Select(h => h.Title));
+        Assert.Single(await _index.ListAsync(projeto, "concepts/", 10, default));
+    }
+
+    [Fact]
+    public async Task Migration_v4_preserva_paginas_historico_e_busca_de_um_banco_v3()
+    {
+        var path = _dir.Combine("antigo", "memory.sqlite");
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        using (var raw = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={path}"))
+        {
+            raw.Open();
+            for (var v = 0; v < 3; v++) Run(raw, Schema.Migrations[v]);
+            Run(raw, "PRAGMA user_version = 3;");
+            Run(raw, "INSERT INTO pages (id, workspace, project, path, title, body, tags, content_hash, version, updated_at) VALUES (7, 'forte', 'firc', 'concepts/a.md', 'Antiga', 'texto sobre reindexacao', 'x', 'h1', 2, '2026-12-20T12:00:00.0000000Z');");
+            Run(raw, "INSERT INTO page_versions (page_id, version, title, body, content_hash, created_at) VALUES (7, 1, 'Antiga', 'v1', 'h0', '2026-12-19T12:00:00.0000000Z'), (7, 2, 'Antiga', 'v2', 'h1', '2026-12-20T12:00:00.0000000Z');");
+            Run(raw, "INSERT INTO sessions (id, agent, workspace, project, started_at, last_activity_at) VALUES ('s1', 'ClaudeCode', 'forte', 'firc', '2026-12-20T12:00:00.0000000Z', '2026-12-20T12:00:00.0000000Z');");
+        }
+
+        using var db = new SqliteDatabase(path);
+        var index = new SqliteMemoryIndex(db);
+
+        var page = await index.GetAsync(Firc, PagePath.Parse("concepts/a.md"), default);
+        Assert.Equal(("Antiga", 2), (page!.Title, page.Version));
+        Assert.Equal(2, (await index.HistoryAsync(Firc, PagePath.Parse("concepts/a.md"), default)).Count);
+        Assert.Single(await index.SearchAsync(new SearchQuery("reindexacao", Firc), default));
+
+        // Os gatilhos do FTS foram recriados: uma edição nova tem que aparecer na busca e a velha sair.
+        await index.UpsertAsync(Make(Firc, "concepts/a.md", "Antiga", "agora fala de checkpoint", version: 3), default);
+        Assert.Single(await index.SearchAsync(new SearchQuery("checkpoint", Firc), default));
+        Assert.Empty(await index.SearchAsync(new SearchQuery("reindexacao", Firc), default));
+
+        using var read = db.OpenReader();
+        using var command = read.CreateCommand();
+        command.CommandText = "SELECT category FROM sessions WHERE id = 's1'";
+        Assert.Equal("projetos", command.ExecuteScalar());
+    }
+
+    private static void Run(Microsoft.Data.Sqlite.SqliteConnection connection, string sql)
+    {
+        using var command = connection.CreateCommand();
+        command.CommandText = sql;
+        command.ExecuteNonQuery();
+    }
 }

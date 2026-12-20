@@ -10,7 +10,7 @@ sem copiar resumos à mão. O que se acumula é uma wiki em markdown, versionada
 
 - **O markdown em disco é a fonte da verdade.** Páginas versionadas por supersession, histórico no git.
 - **O SQLite é só um índice derivado** (busca FTS5, sessões, handoffs). Pode ser apagado e reconstruído (`Reindex`).
-- **Duas camadas de memória:** perfil global (como você trabalha) e escopo workspace/projeto (conhecimento do contexto).
+- **Duas camadas de memória:** perfil global (como você trabalha) e escopo `workspace/tipo/nome` (conhecimento do contexto), com tipo `projetos` ou `areas`.
 - **Tudo que vem de agentes é dado não confiável** e passa pelo `Sanitizer` antes de qualquer gravação.
 
 ## Estrutura (Clean Architecture)
@@ -23,7 +23,7 @@ src/
   Memorarias.Infrastructure.Llm     clientes de LLM (CLI do Claude Code e API da Anthropic)
   Memorarias.Infrastructure.Sqlite  índice, writer único, FTS5
   Memorarias.Server                 servidor local (ASP.NET) com /hook, composition root e autenticação
-  Memorarias.Cli                    comando `memorarias` (dotnet tool): serve, hook, mcp, consolidate, init, search, reindex
+  Memorarias.Cli                    comando `memorarias` (dotnet tool): serve, hook, mcp, consolidate, import-claude, init, search, reindex, migrate-layout
 tests/Memorarias.Tests
 docs/DECISIONS.md
 ```
@@ -34,7 +34,7 @@ Dependências apontam para dentro: Server/Cli → Infrastructure → Application
 
 Pronto e testado (Windows e Linux no CI):
 - Wiki em markdown com git, índice SQLite com busca FTS5, `Reindex`.
-- Duas camadas de memória (perfil global e workspace/projeto) com `.memorarias.toml`.
+- Duas camadas de memória (perfil global e workspace/tipo/nome) com `.memorarias.toml`.
 - Sessões: captura por hooks do Claude Code, resumo da sessão na wiki e handoff para a próxima sessão.
 - Servidor local autenticado (`/hook`, `/hook/batch`, `/api/*`) e CLI com spool offline.
 - Servidor MCP (`memorarias mcp`, stdio): o agente busca, lê, lista e grava notas (`memory_search`,
@@ -64,7 +64,39 @@ workspace = "forte"
 project = "firc"
 ```
 
-Sem o arquivo, o projeto é a raiz do repositório git, dentro do workspace `default`.
+Sem o arquivo, o projeto é a raiz do repositório git, dentro do workspace `default`. O marcador aceita ainda `kind = "areas"`
+para um assunto sem repositório (estudo, hobby); o padrão é `projetos`.
+
+### Como a wiki fica em disco
+
+```
+wiki/
+  _index.md                      mapa da raiz (gerado)
+  _global/profile/profile/       perfil global
+  pessoal/
+    _index.md                    mapa do workspace (gerado)
+    projetos/walkerias/          o que tem repositório
+      _index.md  _log.md         mapa e registro do escopo (gerados)
+      concepts/ decisions/ gotchas/ procedures/ _rules/ sessions/
+    areas/conhecimento/          o que não tem repositório
+      concepts/musica/           subpastas por assunto; as pastas grandes ganham o próprio _index.md
+```
+
+Os `_index.md` listam "título — descrição" e a contagem de páginas; uma pasta com mais de 12 páginas aponta para o próprio
+índice em vez de listar tudo. O `_log.md` só recebe linhas novas (uma por importação, migração ou consolidação). Os dois são
+gerados pelo sistema, não entram na busca e não aceitam escrita pelo agente. Eles são refeitos no fim de uma importação, de uma
+migração e do `memorarias reindex`, nunca a cada página gravada.
+
+Uma wiki do formato antigo (`workspace/projeto`, sem a pasta de tipo) continua no disco, mas fica fora do índice até migrar:
+
+```bash
+memorarias migrate-layout --map tipos.txt --dry-run   # mostra o que mudaria
+memorarias migrate-layout --map tipos.txt             # com o servidor parado
+```
+
+O mapa tem linhas `workspace/nome => areas` (o que não aparece nele vira `projetos`). A migração só move pastas inteiras, então
+o git as registra como renomeações e o histórico de cada página continua; ela recusa tudo se houver um problema (destino já
+existente, nome inválido), faz um commit na wiki (sem push) e reindexa.
 
 Para o agente usar a memória como ferramenta (no Windows e no Linux):
 
@@ -95,10 +127,11 @@ memorarias import-claude claude-memory-AAAA-MM-DD.zip --map mapa.txt            
 ```
 
 O mapa tem uma regra por linha, `prefixo => destino`, onde o prefixo é um caminho do export (`topics`, `areas/firc-crm.md`,
-`projects/FIRC CRM`) e o destino é `global`, `workspace/projeto` ou `ignorar`. Sem `--map`, só `profile.md`, `preferences.md`
+`projects/FIRC CRM`) e o destino é `global`, `workspace/projeto`, `workspace/areas/nome` ou `ignorar`. Sem `--map`, só `profile.md`, `preferences.md`
 e `topics/` são importados (para o perfil global). Se algum arquivo ficar sem destino, nada é gravado. É seguro rodar de novo. O destino pode levar uma seção (`forte/firc#decisions`) e `ignorar` deixa um arquivo de fora.
 Para um export de Markdown do Notion use `--format notion` (tira o hash dos nomes, usa o `#` como título e ignora os `.csv`).
-O rodapé de cada página diz de onde ela veio; troque o texto com `--source "docs do repositório X"` quando a pasta não for um export de memórias do Claude.
+Num export com pastas (Notion), a hierarquia vira subpasta: quando uma seção de um escopo passa de 12 páginas, as pastas de origem com
+duas ou mais páginas viram subpastas (`concepts/musica/...`), e a página de um tema entra na pasta dos filhos. O rodapé de cada página diz de onde ela veio; troque o texto com `--source "docs do repositório X"` quando a pasta não for um export de memórias do Claude.
 
 ### Autenticação do LLM
 
@@ -114,7 +147,7 @@ com `claude setup-token` e defina `CLAUDE_CODE_OAUTH_TOKEN` **só no terminal em
 - Teste antes: `"Responda só OK" | claude -p --tools ""`. Há relatos de 401 com setup-token em algumas versões;
   nesse caso use `ANTHROPIC_API_KEY` com `MEMORARIAS_LLM=anthropic`.
 
-Outros comandos: `memorarias search "texto"` e `memorarias reindex`.
+Outros comandos: `memorarias search "texto"` e `memorarias reindex` (reconstrói o índice SQLite e os `_index.md`).
 Se o servidor estiver fora do ar, os hooks guardam os eventos num spool local (sem segredos) e entregam depois.
 
 Variáveis: `MEMORARIAS_HOME` (pasta de dados) e `MEMORARIAS_PORT`.

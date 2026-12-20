@@ -18,6 +18,7 @@ public static class DependencyInjection
         services.AddSingleton<ReadPage>();
         services.AddSingleton<ListPages>();
         services.AddSingleton<Reindex>();
+        services.AddSingleton<RebuildIndexes>();
         services.AddSingleton<EndSession>();
         services.AddSingleton<BuildSessionContext>();
         services.AddSingleton<IngestHookEvent>();

@@ -24,7 +24,7 @@ public sealed class ConsolidationBusyException() : Exception("já existe uma con
 /// Lê sessões encerradas ainda não consolidadas e pede ao LLM o conhecimento durável delas (decisões, armadilhas,
 /// procedimentos, conceitos). Falha do LLM ou resposta inválida não grava nada e deixa as sessões pendentes.
 /// </summary>
-public sealed class Consolidate(ISessionStore sessions, IMemoryIndex index, WritePage pages, ILlmClient llm, TimeProvider clock)
+public sealed class Consolidate(ISessionStore sessions, IMemoryIndex index, WritePage pages, ILlmClient llm, TimeProvider clock, IWikiStore? wiki = null)
 {
     public const int DefaultLimit = 10;
     public const int MaxLimit = 50;
@@ -57,6 +57,18 @@ public sealed class Consolidate(ISessionStore sessions, IMemoryIndex index, Writ
         {
             Running.Release();
         }
+    }
+
+    /// <summary>Uma linha no <c>_log.md</c> do escopo quando a consolidação mudou alguma página.</summary>
+    private async Task LogAsync(Scope scope, int sessionCount, IReadOnlyList<ConsolidatedPage> written, CancellationToken ct)
+    {
+        var changed = written.Where(w => w.Action is "criada" or "atualizada").ToList();
+        if (wiki is null || changed.Count == 0) return;
+
+        var when = clock.GetUtcNow().UtcDateTime.ToString("yyyy-MM-dd HH:mm 'UTC'", System.Globalization.CultureInfo.InvariantCulture);
+        var pagesText = string.Join(", ", changed.Take(5).Select(w => $"`{w.Path}`")) + (changed.Count > 5 ? $" e mais {changed.Count - 5}" : "");
+        await wiki.AppendLogAsync(scope, $"{when} — consolidação de {sessionCount} sessão(ões): {changed.Count} página(s) ({pagesText})", ct);
+        await wiki.CheckpointAsync("log: consolidação", ct);
     }
 
     private async Task<(ScopeReport? Report, int Empty)> ConsolidateScopeAsync(Scope scope, List<Session> candidates, bool dryRun, CancellationToken ct)
@@ -124,7 +136,12 @@ public sealed class Consolidate(ISessionStore sessions, IMemoryIndex index, Writ
                     !result.Changed ? "sem mudança" : current is null ? "criada" : "atualizada", result.Version));
             }
 
-            if (!dryRun) await sessions.MarkConsolidatedAsync(sources, clock.GetUtcNow(), ct);
+            if (!dryRun)
+            {
+                await sessions.MarkConsolidatedAsync(sources, clock.GetUtcNow(), ct);
+                await LogAsync(scope, sources.Count, written, ct);
+            }
+
             return (new ScopeReport(scope.ToString(), included.Count, written, rejected, null), empty.Count);
         }
         catch (LlmUnavailableException)

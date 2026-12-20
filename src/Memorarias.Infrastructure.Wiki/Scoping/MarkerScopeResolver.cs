@@ -6,7 +6,7 @@ namespace Memorarias.Infrastructure.Wiki.Scoping;
 
 /// <summary>
 /// Resolve o escopo a partir da pasta de trabalho. Sobe a árvore procurando o marcador mais próximo:
-/// <c>.memorarias.toml</c> (workspace e project explícitos); sem ele, usa a raiz do repositório git como projeto
+/// <c>.memorarias.toml</c> (<c>workspace</c> e <c>project</c> explícitos, e <c>kind</c> opcional: "projetos", o padrão, ou "areas"); sem ele, usa a raiz do repositório git como projeto
 /// do workspace "default"; sem nada, cai em default/geral.
 /// </summary>
 public sealed partial class MarkerScopeResolver : IScopeResolver
@@ -42,7 +42,7 @@ public sealed partial class MarkerScopeResolver : IScopeResolver
     private static bool TryReadMarker(string file, string directoryName, out Scope scope)
     {
         scope = Scope.Global;
-        string? workspace = null, project = null;
+        string? workspace = null, project = null, kind = null;
         try
         {
             foreach (var raw in File.ReadLines(file).Take(200))
@@ -54,11 +54,13 @@ public sealed partial class MarkerScopeResolver : IScopeResolver
                 {
                     case "workspace": workspace = value; break;
                     case "project": project = value; break;
+                    case "kind": kind = value; break;
                 }
             }
 
             if (string.IsNullOrWhiteSpace(workspace)) return false;
-            scope = Scope.ForProject(workspace, string.IsNullOrWhiteSpace(project) ? Slugify(directoryName) : project);
+            var category = ScopeCategories.TryParse(kind, out var parsed) ? parsed : ScopeCategory.Projects;
+            scope = Scope.ForProject(workspace, string.IsNullOrWhiteSpace(project) ? Slugify(directoryName) : project, category);
             return true;
         }
         catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException)
@@ -75,6 +77,6 @@ public sealed partial class MarkerScopeResolver : IScopeResolver
         return slug.Length > 64 ? slug[..64].TrimEnd('-', '.') : slug;
     }
 
-    [GeneratedRegex("""^\s*(?<key>workspace|project)\s*=\s*"(?<value>[^"\r\n]*)"\s*(#.*)?$""")]
+    [GeneratedRegex("""^\s*(?<key>workspace|project|kind)\s*=\s*"(?<value>[^"\r\n]*)"\s*(#.*)?$""")]
     private static partial Regex KeyValue();
 }

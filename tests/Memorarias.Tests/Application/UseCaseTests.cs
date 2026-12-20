@@ -41,7 +41,7 @@ public class UseCaseTests : IDisposable
 
         Assert.Equal(1, result.Version);
         Assert.True(result.Changed);
-        var onDisk = await File.ReadAllTextAsync(_dir.Combine("wiki", "forte", "firc", "decisions", "sqlite.md"));
+        var onDisk = await File.ReadAllTextAsync(_dir.Combine("wiki", "forte", "projetos", "firc", "decisions", "sqlite.md"));
         Assert.Contains("version: 1", onDisk);
         Assert.Contains("Índice derivado.", onDisk);
         using var repo = new Repository(_dir.Combine("wiki"));
@@ -83,7 +83,7 @@ public class UseCaseTests : IDisposable
     {
         await Writer.ExecuteAsync(new WritePageCommand(Firc, "a.md", "T", "usei sk-abcdefghijklmnopqrstuvwxyz123456 no teste"));
 
-        var onDisk = await File.ReadAllTextAsync(_dir.Combine("wiki", "forte", "firc", "a.md"));
+        var onDisk = await File.ReadAllTextAsync(_dir.Combine("wiki", "forte", "projetos", "firc", "a.md"));
 
         Assert.DoesNotContain("abcdefghijklmnop", onDisk);
         Assert.Contains("[REDACTED]", onDisk);
@@ -126,7 +126,7 @@ public class UseCaseTests : IDisposable
     {
         await Writer.ExecuteAsync(new WritePageCommand(Firc, "a.md", "Alfa", "conteudo importante"));
         await Writer.ExecuteAsync(new WritePageCommand(Scope.Global, "profile/b.md", "Beta", "preferencia pessoal"));
-        await File.WriteAllTextAsync(_dir.Combine("wiki", "forte", "firc", "editada.md"), "nota feita à mão no Obsidian");
+        await File.WriteAllTextAsync(_dir.Combine("wiki", "forte", "projetos", "firc", "editada.md"), "nota feita à mão no Obsidian");
         await _index.ResetAsync(default); // simula perder o SQLite
 
         var result = await new Reindex(_wiki, _index).ExecuteAsync();
@@ -206,7 +206,7 @@ public class CaixaDoCaminhoTests : IDisposable
 
         Assert.Equal(2, second.Version);
         Assert.Equal("concepts/Cache.md", second.Path.Value); // mantém a grafia original
-        var files = Directory.EnumerateFiles(_dir.Combine("wiki", "forte", "firc"), "*.md", SearchOption.AllDirectories).ToList();
+        var files = Directory.EnumerateFiles(_dir.Combine("wiki", "forte", "projetos", "firc"), "*.md", SearchOption.AllDirectories).ToList();
         Assert.Single(files);
     }
 

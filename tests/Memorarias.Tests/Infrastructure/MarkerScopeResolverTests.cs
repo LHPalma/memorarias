@@ -16,7 +16,7 @@ public class MarkerScopeResolverTests
 
         var scope = _resolver.Resolve(dir.Combine("src", "api"));
 
-        Assert.Equal("forte/firc", scope.RelativeRoot);
+        Assert.Equal("forte/projetos/firc", scope.RelativeRoot);
     }
 
     [Fact]
@@ -27,7 +27,7 @@ public class MarkerScopeResolverTests
         Directory.CreateDirectory(dir.Combine("interno"));
         File.WriteAllText(dir.Combine("interno", ".memorarias.toml"), "workspace = \"a\"\nproject = \"interno\"\n");
 
-        Assert.Equal("a/interno", _resolver.Resolve(dir.Combine("interno")).RelativeRoot);
+        Assert.Equal("a/projetos/interno", _resolver.Resolve(dir.Combine("interno")).RelativeRoot);
     }
 
     [Fact]
@@ -37,7 +37,7 @@ public class MarkerScopeResolverTests
         Directory.CreateDirectory(dir.Combine("Meu App"));
         File.WriteAllText(dir.Combine("Meu App", ".memorarias.toml"), "workspace = \"pessoal\"\n");
 
-        Assert.Equal("pessoal/meu-app", _resolver.Resolve(dir.Combine("Meu App")).RelativeRoot);
+        Assert.Equal("pessoal/projetos/meu-app", _resolver.Resolve(dir.Combine("Meu App")).RelativeRoot);
     }
 
     [Fact]
@@ -47,7 +47,7 @@ public class MarkerScopeResolverTests
         Directory.CreateDirectory(dir.Combine("MeuRepo", ".git"));
         Directory.CreateDirectory(dir.Combine("MeuRepo", "src"));
 
-        Assert.Equal("default/meurepo", _resolver.Resolve(dir.Combine("MeuRepo", "src")).RelativeRoot);
+        Assert.Equal("default/projetos/meurepo", _resolver.Resolve(dir.Combine("MeuRepo", "src")).RelativeRoot);
     }
 
     [Theory]
@@ -55,7 +55,7 @@ public class MarkerScopeResolverTests
     [InlineData("")]
     [InlineData("relativo/x")]
     public void Entrada_ausente_ou_relativa_cai_no_padrao(string? cwd) =>
-        Assert.Equal("default/geral", _resolver.Resolve(cwd).RelativeRoot);
+        Assert.Equal("default/projetos/geral", _resolver.Resolve(cwd).RelativeRoot);
 
     [Fact]
     public void Marcador_invalido_e_ignorado_sem_derrubar()
@@ -67,5 +67,18 @@ public class MarkerScopeResolverTests
 
         Assert.Equal(ScopeKind.Project, scope.Kind);
         Assert.DoesNotContain("..", scope.RelativeRoot);
+    }
+
+    [Theory]
+    [InlineData("areas", "pessoal/areas/musica")]
+    [InlineData("AREAS", "pessoal/areas/musica")]
+    [InlineData("projetos", "pessoal/projetos/musica")]
+    [InlineData("qualquer-coisa", "pessoal/projetos/musica")]
+    public void Marcador_aceita_o_tipo_e_cai_em_projetos_quando_invalido(string kind, string expected)
+    {
+        using var dir = new TempDirectory();
+        File.WriteAllText(dir.Combine(".memorarias.toml"), $"workspace = \"pessoal\"\nproject = \"musica\"\nkind = \"{kind}\"\n");
+
+        Assert.Equal(expected, _resolver.Resolve(dir.Path).RelativeRoot);
     }
 }

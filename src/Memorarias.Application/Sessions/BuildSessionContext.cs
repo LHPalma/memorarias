@@ -14,6 +14,7 @@ public sealed class BuildSessionContext(IMemoryIndex index, ISessionStore sessio
     public const int MaxProfileChars = 3_000;
     public const int MaxTotalChars = 6_000;
     public const int MaxLines = 30;
+    public const int SectionTitles = 6;
 
     // Teto do índice por consulta. Buscamos tudo o que ele entrega para poder dizer quantas páginas ficaram de fora.
     private const int ListFetch = 200;
@@ -48,10 +49,7 @@ public sealed class BuildSessionContext(IMemoryIndex index, ISessionStore sessio
         {
             var lines = new List<string>();
             foreach (var section in ProjectSections)
-            {
-                foreach (var page in await index.ListAsync(scope, section, 6, ct))
-                    lines.Add($"- {page.Title} (`{page.Path}`)");
-            }
+                lines.AddRange(await DescribeSectionAsync(scope, section, ct));
             if (lines.Count > 0)
             {
                 sb.AppendLine($"## Memória do projeto `{scope}`");
@@ -63,6 +61,32 @@ public sealed class BuildSessionContext(IMemoryIndex index, ISessionStore sessio
         if (sb.Length == 0) return null;
         var text = "memorarias: contexto recuperado automaticamente\n\n" + sb.ToString().TrimEnd();
         return text.Length <= MaxTotalChars ? text : text[..MaxTotalChars].TrimEnd() + "\n[truncado]";
+    }
+
+    /// <summary>
+    /// Páginas soltas da seção (até <see cref="SectionTitles"/> títulos) e uma linha por subpasta com a contagem: numa pasta de
+    /// dezenas de páginas, o agente ganha o mapa ("concepts/musica/: 11 páginas") em vez de uma amostra aleatória de títulos.
+    /// </summary>
+    private async Task<IEnumerable<string>> DescribeSectionAsync(Scope scope, string section, CancellationToken ct)
+    {
+        var pages = await index.ListAsync(scope, section, ListFetch, ct);
+        var lines = new List<string>();
+        var direct = pages.Where(p => !p.Path.Value[section.Length..].Contains('/')).ToList();
+        lines.AddRange(direct.Take(SectionTitles).Select(p => $"- {p.Title} (`{p.Path}`)"));
+        if (direct.Count > SectionTitles)
+            lines.Add($"- … e mais {direct.Count - SectionTitles} {(direct.Count - SectionTitles == 1 ? "página" : "páginas")} soltas em `{section}`");
+
+        var folders = pages.Where(p => p.Path.Value[section.Length..].Contains('/'))
+            .GroupBy(p => p.Path.Value[..(p.Path.Value.IndexOf('/', section.Length) + 1)])
+            .OrderBy(g => g.Key, StringComparer.Ordinal);
+        foreach (var folder in folders)
+        {
+            var count = folder.Count();
+            lines.Add($"- Pasta `{folder.Key}`: {count} {(count == 1 ? "página" : "páginas")}");
+        }
+
+        if (pages.Count >= ListFetch) lines.Add($"- (a lista de `{section}` foi cortada em {ListFetch} páginas; há mais)");
+        return lines;
     }
 
     /// <summary>

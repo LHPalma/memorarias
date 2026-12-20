@@ -33,8 +33,20 @@ public class PagePathTests
 public class ScopeTests
 {
     [Fact]
-    public void Projeto_vira_prefixo_de_diretorio() =>
-        Assert.Equal("icrhub/eproc", Scope.ForProject("IcrHub", "EPROC").RelativeRoot);
+    public void Projeto_vira_prefixo_de_diretorio()
+    {
+        Assert.Equal("icrhub/projetos/eproc", Scope.ForProject("IcrHub", "EPROC").RelativeRoot);
+        Assert.Equal("icrhub/areas/eproc", Scope.ForProject("IcrHub", "EPROC", ScopeCategory.Areas).RelativeRoot);
+        Assert.Equal("_global/profile", Scope.Global.RelativeRoot);
+    }
+
+    [Fact]
+    public void Mesmo_nome_em_tipos_diferentes_e_escopo_diferente()
+    {
+        var projeto = Scope.ForProject("pessoal", "rugby");
+        var area = Scope.ForProject("pessoal", "rugby", ScopeCategory.Areas);
+        Assert.NotEqual(projeto, area);
+    }
 
     [Fact]
     public void Global_e_reservado()

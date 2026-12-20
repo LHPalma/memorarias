@@ -1,9 +1,11 @@
 using Memorarias.Application.Abstractions;
 using Memorarias.Application.Consolidation;
+using Memorarias.Application.Indexing;
 using Memorarias.Application.Pages;
 using Memorarias.Application.Search;
 using Memorarias.Domain.Pages;
 using Memorarias.Domain.Scopes;
+using Memorarias.Domain.Security;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
@@ -18,7 +20,12 @@ public sealed record PageRequest(string Path, string? Scope = null, string? Cwd 
 public sealed record WriteRequest(string Path, string Title, string Body, string[]? Tags = null, string? Scope = null, string? Cwd = null);
 
 /// <summary>Gravação em escopo explícito, só para importação em lote pelo CLI (<c>Workspace</c> nulo = perfil global).</summary>
-public sealed record ImportPageRequest(string? Workspace, string? Project, string Path, string Title, string Body, string[]? Tags = null);
+public sealed record ImportPageRequest(string? Workspace, string? Project, string Path, string Title, string Body, string[]? Tags = null, string? Kind = null);
+
+public sealed record IndexScope(string? Workspace, string? Project, string? Kind = null);
+
+/// <summary>Fim de uma importação: reconstrói os mapas (<c>_index.md</c>) e registra uma linha no <c>_log.md</c> de cada escopo tocado.</summary>
+public sealed record RebuildIndexesRequest(string? Note = null, IndexScope[]? Scopes = null);
 
 public sealed record ConsolidateRequest(bool DryRun = false, int? Limit = null);
 
@@ -35,6 +42,9 @@ public static class MemoryApi
 
     /// <summary>Seções que só o sistema escreve: o agente não pode forjar o histórico de sessões.</summary>
     private static readonly string[] ReservedPrefixes = ["sessions/"];
+
+    private static bool IsReserved(PagePath path) =>
+        path.IsGenerated || ReservedPrefixes.Any(prefix => path.Value.StartsWith(prefix, StringComparison.OrdinalIgnoreCase));
 
     public static IEndpointRouteBuilder MapMemoryApi(this IEndpointRouteBuilder app)
     {
@@ -72,8 +82,8 @@ public static class MemoryApi
         {
             if (!TryScope(request.Scope, request.Cwd, scopes, out var scope, out var error)) return Results.BadRequest(new { error });
             if (!PagePath.TryParse(request.Path, out var path, out var pathError)) return Results.BadRequest(new { error = pathError });
-            if (ReservedPrefixes.Any(prefix => path.Value.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)))
-                return Results.BadRequest(new { error = "o caminho sessions/ é gerado pelo sistema e não aceita escrita manual" });
+            if (IsReserved(path))
+                return Results.BadRequest(new { error = "sessions/, _index.md e _log.md são gerados pelo sistema e não aceitam escrita manual" });
             // O perfil global só recebe preferências ("profile/..."): conhecimento de projeto não vaza para todos os projetos.
             if (scope.Kind == ScopeKind.Global && !path.Value.StartsWith("profile/", StringComparison.OrdinalIgnoreCase))
                 return Results.BadRequest(new { error = "no escopo global só é possível escrever em profile/" });
@@ -89,9 +99,12 @@ public static class MemoryApi
             Scope scope;
             try
             {
+                if (request.Kind is not null && !ScopeCategories.TryParse(request.Kind, out _))
+                    return Results.BadRequest(new { error = "kind deve ser 'projetos' ou 'areas'" });
+                var category = ScopeCategories.TryParse(request.Kind, out var parsed) ? parsed : ScopeCategory.Projects;
                 scope = request.Workspace is null && request.Project is null
                     ? Scope.Global
-                    : Scope.ForProject(request.Workspace ?? string.Empty, request.Project ?? string.Empty);
+                    : Scope.ForProject(request.Workspace ?? string.Empty, request.Project ?? string.Empty, category);
             }
             catch (ArgumentException ex)
             {
@@ -99,13 +112,39 @@ public static class MemoryApi
             }
 
             if (!PagePath.TryParse(request.Path, out var path, out var pathError)) return Results.BadRequest(new { error = pathError });
-            if (ReservedPrefixes.Any(prefix => path.Value.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)))
-                return Results.BadRequest(new { error = "o caminho sessions/ é gerado pelo sistema e não aceita escrita manual" });
+            if (IsReserved(path))
+                return Results.BadRequest(new { error = "sessions/, _index.md e _log.md são gerados pelo sistema e não aceitam escrita manual" });
             if (scope.Kind == ScopeKind.Global && !path.Value.StartsWith("profile/", StringComparison.OrdinalIgnoreCase))
                 return Results.BadRequest(new { error = "no escopo global só é possível escrever em profile/" });
 
             var result = await write.ExecuteAsync(new WritePageCommand(scope, request.Path, request.Title, request.Body, request.Tags), ct);
             return Results.Json(new { scope = scope.ToString(), path = result.Path.Value, version = result.Version, changed = result.Changed });
+        });
+
+        // Mapas e registro da wiki: o CLI chama no fim de uma importação (não a cada página, para não dobrar os commits).
+        api.MapPost("/indexes", async (RebuildIndexesRequest request, RebuildIndexes rebuild, CancellationToken ct) =>
+        {
+            var log = new List<LogEntry>();
+            try
+            {
+                foreach (var scope in request.Scopes ?? [])
+                {
+                    if (scope.Kind is not null && !ScopeCategories.TryParse(scope.Kind, out _))
+                        return Results.BadRequest(new { error = "kind deve ser 'projetos' ou 'areas'" });
+                    var category = ScopeCategories.TryParse(scope.Kind, out var parsed) ? parsed : ScopeCategory.Projects;
+                    var resolved = scope.Workspace is null && scope.Project is null
+                        ? Scope.Global
+                        : Scope.ForProject(scope.Workspace ?? string.Empty, scope.Project ?? string.Empty, category);
+                    log.Add(new LogEntry(resolved, Sanitizer.Clean(request.Note ?? "índices atualizados", 300)));
+                }
+            }
+            catch (ArgumentException ex)
+            {
+                return Results.BadRequest(new { error = ex.Message });
+            }
+
+            var result = await rebuild.ExecuteAsync(log, ct);
+            return Results.Json(new { scopes = result.Scopes, written = result.Written, removed = result.Removed });
         });
 
         api.MapPost("/list", async (ListRequest request, IScopeResolver scopes, ListPages list, CancellationToken ct) =>
