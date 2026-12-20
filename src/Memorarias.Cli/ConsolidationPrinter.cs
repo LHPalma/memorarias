@@ -35,8 +35,15 @@ internal static class ConsolidationPrinter
                 if (report.DryRun)
                     foreach (var line in page.Body.Split('\n')) output.WriteLine($"      {line}");
             }
+            foreach (var note in scope.Notes ?? []) output.WriteLine($"  nota: {note}");
             foreach (var rejected in scope.Rejected)
                 output.WriteLine($"  ignorada: {rejected.Path} ({rejected.Reason})");
+            var lost = scope.Rejected.Count(r => r.Fixable);
+            if (lost > 0)
+            {
+                failed = true;
+                output.WriteLine($"  ATENÇÃO: {lost} página(s) com erro de forma não puderam ser gravadas nem depois da correção; o conteúdo delas foi descartado.");
+            }
         }
 
         if (report.DryRun) output.WriteLine();

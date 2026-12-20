@@ -70,6 +70,81 @@ public sealed class ConsolidationTests : IDisposable
     }
 
     [Fact]
+    public async Task Pasta_errada_e_corrigida_sozinha_sem_nova_chamada_ao_modelo()
+    {
+        await RunSession("s1", "o clique duplo dispara dois envios");
+        _h.Llm.Handler = _ => Reply(Page("gotcha/clique-duplo.md", "Clique duplo", "Armadilha: o botão envia duas vezes."));
+
+        var report = await _h.Consolidate.ExecuteAsync();
+
+        Assert.Single(_h.Llm.Requests);
+        var scope = Assert.Single(report.Scopes);
+        Assert.Equal("gotchas/clique-duplo.md", Assert.Single(scope.Pages).Path);
+        Assert.Contains(scope.Notes!, n => n.Contains("gotcha/clique-duplo.md → gotchas/clique-duplo.md"));
+        Assert.NotNull(await _h.Index.GetAsync(Firc, PagePath.Parse("gotchas/clique-duplo.md"), default));
+    }
+
+    [Fact]
+    public async Task Pagina_recusada_por_erro_de_forma_volta_ao_modelo_com_o_motivo_e_e_gravada_corrigida()
+    {
+        await RunSession("s1", "o clique duplo dispara dois envios");
+        var calls = 0;
+        _h.Llm.Handler = request =>
+        {
+            calls++;
+            return calls == 1
+                ? Reply(Page("notes/clique-duplo.md", "Clique duplo", "Armadilha: o botão envia duas vezes."), Page("decisions/ok.md", "Ok", "Decisão válida e durável."))
+                : Reply(Page("gotchas/clique-duplo.md", "Clique duplo", "Armadilha: o botão envia duas vezes."));
+        };
+
+        var report = await _h.Consolidate.ExecuteAsync();
+
+        Assert.Equal(2, _h.Llm.Requests.Count);
+        var retry = _h.Llm.Requests[1].User;
+        Assert.Contains("<recusadas>", retry);
+        Assert.Contains("notes/clique-duplo.md", retry);
+        Assert.DoesNotContain("decisions/ok.md", retry); // só o recusado volta; o que passou não é reenviado
+
+        var scope = Assert.Single(report.Scopes);
+        Assert.Equal(["decisions/ok.md", "gotchas/clique-duplo.md"], scope.Pages.Select(p => p.Path).Order());
+        Assert.Empty(scope.Rejected);
+        Assert.Contains(scope.Notes!, n => n.Contains("devolveu 1 corrigida(s)"));
+        Assert.Empty(await _h.Sessions.GetPendingConsolidationAsync(10, default));
+    }
+
+    [Fact]
+    public async Task Pagina_que_continua_errada_depois_da_segunda_tentativa_fica_marcada_como_descartada()
+    {
+        await RunSession("s1", "o clique duplo dispara dois envios");
+        _h.Llm.Handler = _ => Reply(Page("notes/clique-duplo.md", "Clique duplo", "Armadilha: o botão envia duas vezes."));
+
+        var report = await _h.Consolidate.ExecuteAsync();
+
+        Assert.Equal(2, _h.Llm.Requests.Count);
+        var scope = Assert.Single(report.Scopes);
+        Assert.Empty(scope.Pages);
+        Assert.True(Assert.Single(scope.Rejected).Fixable);
+    }
+
+    [Fact]
+    public async Task Falha_na_segunda_tentativa_nao_perde_as_paginas_boas_da_primeira()
+    {
+        await RunSession("s1", "o clique duplo dispara dois envios");
+        var calls = 0;
+        _h.Llm.Handler = _ => ++calls == 1
+            ? Reply(Page("notes/x.md", "X", "Conteúdo qualquer válido."), Page("decisions/ok.md", "Ok", "Decisão válida e durável."))
+            : throw new LlmException("caiu");
+
+        var report = await _h.Consolidate.ExecuteAsync();
+
+        var scope = Assert.Single(report.Scopes);
+        Assert.Null(scope.Error);
+        Assert.Equal("decisions/ok.md", Assert.Single(scope.Pages).Path);
+        Assert.Contains(scope.Notes!, n => n.Contains("segunda tentativa falhou"));
+        Assert.True(Assert.Single(scope.Rejected).Fixable);
+    }
+
+    [Fact]
     public async Task Segunda_rodada_sem_sessoes_novas_nao_chama_o_modelo()
     {
         await RunSession("s1", "algo");
@@ -159,9 +234,7 @@ public sealed class ConsolidationTests : IDisposable
     [InlineData("../fora.md")]
     [InlineData("profile/x.md")]
     [InlineData("_rules/x.md")]
-    [InlineData("decisions/Nome Com Espaco.md")]
     [InlineData("decisions/a/b.md")]
-    [InlineData("decisions/.oculto.md")]
     public async Task Caminhos_fora_da_regra_sao_rejeitados(string path)
     {
         await RunSession("s1", "algo");

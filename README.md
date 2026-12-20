@@ -168,6 +168,16 @@ A pasta `raw/` é reservada: nenhuma página pode ter esse nome, nada nela é in
 (o que sumiu da origem sai dela) e ganha ao lado `raw/docs.origem.txt` com o repositório (sem usuário nem senha), o ramo e o commit.
 O escopo vem do marcador, do `scopes.map` ou de `--to workspace/projeto`.
 
+### Páginas recusadas na consolidação
+
+O modelo só pode gravar em `concepts/`, `decisions/`, `gotchas/` e `procedures/`. Erro de forma não derruba o conteúdo:
+
+1. Erros evidentes são corrigidos sozinhos (caixa, acento, seção no singular ou em português como `gotcha/`, `_` ou espaço no nome, falta de `.md`). O relatório traz uma linha `nota: caminho corrigido: a → b`.
+2. O que sobrar (pasta inexistente, título vazio, corpo grande demais) volta ao modelo uma vez, só essas páginas, com o motivo da recusa.
+3. Se ainda assim não passar, o relatório mostra `ATENÇÃO: ... descartado` e o comando sai com código 1.
+
+Limite de páginas por rodada, caminho repetido e escopo inválido não são reenviados.
+
 ### Autenticação do LLM
 
 O `claude -p` usa o login guardado do Claude Code, que expira (`claude auth status --text` mostra quando). Se a

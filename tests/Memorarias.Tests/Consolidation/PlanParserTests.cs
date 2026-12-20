@@ -83,4 +83,66 @@ public class PlanParserTests
         Assert.Equal(SourceFooter.MaxSources, kept.Count);
         Assert.Equal("s29", kept[^1]);
     }
+
+    [Theory]
+    [InlineData("gotcha/Minha_Armadilha.md", "gotchas/minha-armadilha.md")]
+    [InlineData("Decisões/Usar SQLite", "decisions/usar-sqlite.md")]
+    [InlineData("./procedures/passo-a-passo", "procedures/passo-a-passo.md")]
+    [InlineData("project/concepts/Indice--Derivado.md", "concepts/indice-derivado.md")]
+    [InlineData("conceito\\vocabulario.md", "concepts/vocabulario.md")]
+    [InlineData("decisions/Nome Com Espaco.md", "decisions/nome-com-espaco.md")]
+    [InlineData("decisions/.oculto.md", "decisions/oculto.md")]
+    public void Conserta_erros_de_forma_evidentes_e_registra_o_reparo(string given, string expected)
+    {
+        var raw = $$"""{"pages":[{"path":"{{given.Replace("\\", "\\\\")}}","title":"T","body":"{{Body}}"}]}""";
+
+        var plan = ConsolidationPlanParser.Parse(raw);
+
+        Assert.Equal(expected, Assert.Single(plan.Accepted).Path.Value);
+        Assert.Empty(plan.Rejected);
+        Assert.Single(plan.Repairs!);
+    }
+
+    [Theory]
+    [InlineData("notes/x.md")]
+    [InlineData("decisions/a/b.md")]
+    [InlineData("decisions/.md")]
+    [InlineData("sessions/x.md")]
+    [InlineData("x.md")]
+    public void Nao_inventa_secao_nem_estrutura_e_deixa_o_item_para_a_segunda_tentativa(string given)
+    {
+        var plan = ConsolidationPlanParser.Parse($$"""{"pages":[{"path":"{{given}}","title":"T","body":"{{Body}}"}]}""");
+
+        Assert.Empty(plan.Accepted);
+        var rejected = Assert.Single(plan.Rejected);
+        Assert.True(rejected.Fixable);
+        Assert.Single(plan.FixableItems!);
+    }
+
+    [Fact]
+    public void Conserta_o_caminho_global_mas_nao_troca_de_escopo()
+    {
+        var raw = $$"""
+            {"pages":[
+              {"scope":"global","path":"Perfil/Meu Jeito.md","title":"T","body":"{{Body}}"},
+              {"scope":"global","path":"decisions/x.md","title":"T","body":"{{Body}}"}
+            ]}
+            """;
+
+        var plan = ConsolidationPlanParser.Parse(raw);
+
+        Assert.Equal("profile/meu-jeito.md", Assert.Single(plan.Accepted).Path.Value);
+        Assert.Single(plan.Rejected);
+    }
+
+    [Fact]
+    public void Limite_de_paginas_e_item_que_nao_e_objeto_nao_vao_para_a_segunda_tentativa()
+    {
+        var items = string.Join(',', Enumerable.Range(0, 9).Select(i => $"{{\"path\":\"concepts/c{i}.md\",\"title\":\"T\",\"body\":\"{Body}\"}}"));
+
+        var plan = ConsolidationPlanParser.Parse($"{{\"pages\":[{items},42]}}");
+
+        Assert.All(plan.Rejected, r => Assert.False(r.Fixable));
+        Assert.Empty(plan.FixableItems!);
+    }
 }
