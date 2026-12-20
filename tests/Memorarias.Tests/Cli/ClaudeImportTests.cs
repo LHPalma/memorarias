@@ -25,6 +25,19 @@ public sealed class ClaudeImportTests : IDisposable
     }
 
     [Fact]
+    public void Memoria_do_claude_code_feedback_vai_para_regras()
+    {
+        var file = ClaudeExport.Parse("projects/P/feedback_x.md", "---\nname: x\ndescription: d\nmetadata:\n  node_type: memory\n  type: feedback\n---\n- regra");
+        var other = ClaudeExport.Parse("projects/P/project_y.md", "---\nname: y\nmetadata:\n  type: project\n---\n- estado");
+
+        var plan = ImportPlanner.Plan([file, other], ImportMap.Parse("projects/P => w/p"), null);
+
+        Assert.Equal("feedback", file.Type);
+        Assert.Contains("w/p/_rules/feedback_x.md", plan.Items.Select(i => i.Destination));
+        Assert.Contains("w/p/concepts/project_y.md", plan.Items.Select(i => i.Destination));
+    }
+
+    [Fact]
     public void Arquivo_sem_frontmatter_vira_corpo_inteiro()
     {
         var file = ClaudeExport.Parse("topics/y.md", "- só texto\n");

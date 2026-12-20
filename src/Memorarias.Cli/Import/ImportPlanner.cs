@@ -63,7 +63,8 @@ public static partial class ImportPlanner
         }
         else
         {
-            var section = RuleNames.Contains(slug) ? "_rules"
+            // "feedback" é como o Claude Code marca as instruções do usuário sobre o jeito de trabalhar.
+            var section = RuleNames.Contains(slug) || file.Type == "feedback" ? "_rules"
                 : slug.StartsWith("decisions", StringComparison.Ordinal) ? "decisions"
                 : "concepts";
             path = $"{section}/{slug}.md";

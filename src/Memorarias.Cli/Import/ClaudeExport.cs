@@ -5,7 +5,7 @@ using System.Text.RegularExpressions;
 namespace Memorarias.Cli.Import;
 
 /// <summary>Um arquivo do export de memórias do Claude (frontmatter simples + marcadores).</summary>
-public sealed record ExportFile(string RelativePath, string Name, string? Description, IReadOnlyList<string> Aliases, string Body);
+public sealed record ExportFile(string RelativePath, string Name, string? Description, IReadOnlyList<string> Aliases, string Body, string? Type = null);
 
 /// <summary>Lê o export de memórias do Claude: uma pasta (ou .zip) com profile.md, preferences.md, areas/, topics/ e projects/.</summary>
 public static partial class ClaudeExport
@@ -67,6 +67,7 @@ public static partial class ClaudeExport
     {
         text = text.Replace("\r\n", "\n").Replace('\r', '\n').TrimStart('\uFEFF');
         string? description = null;
+        string? type = null;
         var aliases = new List<string>();
         var body = text;
 
@@ -82,6 +83,7 @@ public static partial class ClaudeExport
                     var key = line[..colon].Trim();
                     var value = line[(colon + 1)..].Trim();
                     if (key.Equals("description", StringComparison.OrdinalIgnoreCase)) description = Unquote(value);
+                    else if (key.Equals("type", StringComparison.OrdinalIgnoreCase) && value.Length > 0) type = Unquote(value).ToLowerInvariant(); // memória do Claude Code: feedback|project|user|reference
                     else if (key.Equals("aliases", StringComparison.OrdinalIgnoreCase))
                         aliases.AddRange(Unquote(value.Trim('[', ']')).Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).Select(Unquote));
                 }
@@ -92,7 +94,7 @@ public static partial class ClaudeExport
         }
 
         var name = Path.GetFileNameWithoutExtension(relativePath);
-        return new ExportFile(relativePath, name, string.IsNullOrWhiteSpace(description) ? null : description, aliases, CleanBody(body));
+        return new ExportFile(relativePath, name, string.IsNullOrWhiteSpace(description) ? null : description, aliases, CleanBody(body), type);
     }
 
     /// <summary>Remove linhas soltas de lixo de escrita ("FINAL WRITE") e aparas de espaço; o resto do texto fica como está.</summary>
