@@ -109,13 +109,29 @@ public static partial class ImportPlanner
 
     internal static string Slug(string name)
     {
-        // "História" vira "historia", não "hist-ria": tira os acentos antes de trocar o resto por hífen.
-        var folded = new string(name.Trim().ToLowerInvariant().Normalize(NormalizationForm.FormD)
-            .Where(c => System.Globalization.CharUnicodeInfo.GetUnicodeCategory(c) != System.Globalization.UnicodeCategory.NonSpacingMark).ToArray());
-        var slug = NotSlug().Replace(folded, "-").Trim('-', '.');
+        // "História" vira "historia", não "hist-ria". Tabela própria em vez de Normalize(FormD), que não decompõe nada
+        // quando o runtime roda em modo invariante de globalização.
+        var sb = new StringBuilder(name.Length);
+        foreach (var c in name.Trim().ToLowerInvariant())
+            sb.Append(Folded.TryGetValue(c, out var plain) ? plain : c);
+
+        var slug = Hyphens().Replace(NotSlug().Replace(sb.ToString(), "-"), "-").Trim('-', '.');
         if (slug.Length > MaxSlugLength) slug = slug[..MaxSlugLength].TrimEnd('-', '.');
         return slug.Length == 0 ? "pagina" : slug;
     }
+
+    private static readonly Dictionary<char, char> Folded = BuildFolded();
+
+    private static Dictionary<char, char> BuildFolded()
+    {
+        var map = new Dictionary<char, char>();
+        foreach (var (plain, accented) in new[] { ('a', "àáâãäåā"), ('e', "èéêëē"), ('i', "ìíîïī"), ('o', "òóôõöøō"), ('u', "ùúûüū"), ('c', "çć"), ('n', "ñ"), ('y', "ýÿ") })
+            foreach (var c in accented) map[c] = plain;
+        return map;
+    }
+
+    [GeneratedRegex("-{2,}")]
+    private static partial Regex Hyphens();
 
     [GeneratedRegex(@"[^a-z0-9._-]+")]
     private static partial Regex NotSlug();
