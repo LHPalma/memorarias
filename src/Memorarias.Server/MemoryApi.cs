@@ -17,6 +17,9 @@ public sealed record PageRequest(string Path, string? Scope = null, string? Cwd 
 
 public sealed record WriteRequest(string Path, string Title, string Body, string[]? Tags = null, string? Scope = null, string? Cwd = null);
 
+/// <summary>Gravação em escopo explícito, só para importação em lote pelo CLI (<c>Workspace</c> nulo = perfil global).</summary>
+public sealed record ImportPageRequest(string? Workspace, string? Project, string Path, string Title, string Body, string[]? Tags = null);
+
 public sealed record ConsolidateRequest(bool DryRun = false, int? Limit = null);
 
 public sealed record ListRequest(string? Prefix = null, string? Scope = null, string? Cwd = null, int? Limit = null);
@@ -72,6 +75,32 @@ public static class MemoryApi
             if (ReservedPrefixes.Any(prefix => path.Value.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)))
                 return Results.BadRequest(new { error = "o caminho sessions/ é gerado pelo sistema e não aceita escrita manual" });
             // O perfil global só recebe preferências ("profile/..."): conhecimento de projeto não vaza para todos os projetos.
+            if (scope.Kind == ScopeKind.Global && !path.Value.StartsWith("profile/", StringComparison.OrdinalIgnoreCase))
+                return Results.BadRequest(new { error = "no escopo global só é possível escrever em profile/" });
+
+            var result = await write.ExecuteAsync(new WritePageCommand(scope, request.Path, request.Title, request.Body, request.Tags), ct);
+            return Results.Json(new { scope = scope.ToString(), path = result.Path.Value, version = result.Version, changed = result.Changed });
+        });
+
+        // Importação: o CLI informa o escopo (workspace/projeto) em vez de deduzi-lo de uma pasta. As mesmas travas
+        // do /write valem aqui, e o conteúdo passa pelo mesmo WritePage (sanitização, versão, git).
+        api.MapPost("/import", async (ImportPageRequest request, WritePage write, CancellationToken ct) =>
+        {
+            Scope scope;
+            try
+            {
+                scope = request.Workspace is null && request.Project is null
+                    ? Scope.Global
+                    : Scope.ForProject(request.Workspace ?? string.Empty, request.Project ?? string.Empty);
+            }
+            catch (ArgumentException ex)
+            {
+                return Results.BadRequest(new { error = ex.Message });
+            }
+
+            if (!PagePath.TryParse(request.Path, out var path, out var pathError)) return Results.BadRequest(new { error = pathError });
+            if (ReservedPrefixes.Any(prefix => path.Value.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)))
+                return Results.BadRequest(new { error = "o caminho sessions/ é gerado pelo sistema e não aceita escrita manual" });
             if (scope.Kind == ScopeKind.Global && !path.Value.StartsWith("profile/", StringComparison.OrdinalIgnoreCase))
                 return Results.BadRequest(new { error = "no escopo global só é possível escrever em profile/" });
 

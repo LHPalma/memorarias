@@ -4,6 +4,7 @@ using Memorarias.Application.Consolidation;
 using Memorarias.Application.Indexing;
 using Memorarias.Application.Search;
 using Memorarias.Cli;
+using Memorarias.Cli.Import;
 using Memorarias.Domain.Scopes;
 using Memorarias.Server;
 using Memorarias.Cli.Mcp;
@@ -27,6 +28,7 @@ try
         "hook" => await Commands.HookAsync(paths, options),
         "mcp" => await Commands.McpAsync(paths),
         "consolidate" => await Commands.ConsolidateAsync(paths, options),
+        "import-claude" => await Commands.ImportClaudeAsync(paths, options),
         "init" => Commands.Init(paths),
         "reindex" => await Commands.ReindexAsync(paths),
         "search" => await Commands.SearchAsync(paths, options),
@@ -53,6 +55,9 @@ internal static class Commands
               consolidate [--dry-run] [--limit N]
                                            extrai decisões, armadilhas e procedimentos das sessões
                                            encerradas usando um LLM (--dry-run só mostra, não grava)
+              import-claude PASTA|ZIP [--map ARQUIVO] [--dry-run]
+                                           importa o export de memórias do Claude; o mapa diz para onde cada
+                                           grupo vai (sem --map só profile, preferences e topics, no perfil global)
               search "texto" [--cwd PASTA] busca no projeto da pasta e no perfil global
               reindex                      reconstrói o índice SQLite a partir da wiki
 
@@ -104,6 +109,45 @@ internal static class Commands
             ?? throw new MemoryApiException("resposta vazia do servidor");
         return ConsolidationPrinter.Print(report, Console.Out);
     }
+
+    public static async Task<int> ImportClaudeAsync(MemorariasPaths paths, Args options)
+    {
+        var source = options.Positional.Count > 0 ? options.Positional[0] : null;
+        if (source is null) { Console.Error.WriteLine("uso: memorarias import-claude PASTA|ZIP [--map ARQUIVO] [--dry-run]"); return 2; }
+
+        var map = options.Option("map") is { Length: > 0 } mapFile
+            ? ImportMap.Parse(await File.ReadAllTextAsync(mapFile, Encoding.UTF8))
+            : ImportMap.Default;
+        var (files, date, skipped) = ClaudeExport.Read(source);
+        var plan = ImportPlanner.Plan(files, map, date);
+        ImportPrinter.PrintPlan(plan, skipped, Console.Out);
+
+        // Tudo ou nada: se algo ficou sem destino ou duas páginas colidem, nada é gravado.
+        if (plan.Unmapped.Count > 0 || plan.Conflicts.Count > 0)
+        {
+            Console.Error.WriteLine("Nada foi gravado. Ajuste o mapa (--map) e rode de novo.");
+            return 1;
+        }
+
+        if (options.Flag("dry-run")) { Console.WriteLine("Simulação: nada foi gravado."); return 0; }
+
+        using var http = new HttpClient { BaseAddress = new Uri($"http://127.0.0.1:{MemorariasPaths.ResolvePort()}") };
+        var server = new ServerClient(http, paths, TimeSpan.FromSeconds(30));
+        var created = 0;
+        var unchanged = 0;
+        foreach (var item in plan.Items)
+        {
+            var result = await server.PostAsync<ImportResult>(
+                "/api/import", new { item.Workspace, item.Project, item.Path, item.Title, item.Body, item.Tags }, CancellationToken.None)
+                ?? throw new MemoryApiException("resposta vazia do servidor");
+            if (result.Changed) created++; else unchanged++;
+        }
+
+        Console.WriteLine($"Importadas {created} página(s); {unchanged} já estavam iguais.");
+        return 0;
+    }
+
+    private sealed record ImportResult(string Scope, string Path, int Version, bool Changed);
 
     public static async Task<int> HookAsync(MemorariasPaths paths, Args options)
     {

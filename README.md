@@ -87,6 +87,17 @@ sem ferramentas, sem sessão salva e com os hooks desligados); sem ele, usa `ANT
 `MEMORARIAS_LLM=claude-cli|anthropic|none` força a escolha e `MEMORARIAS_LLM_MODEL` troca o modelo.
 O texto das sessões (já sem segredos) é enviado ao provedor escolhido.
 
+### Importar memórias do Claude
+
+```bash
+memorarias import-claude claude-memory-AAAA-MM-DD.zip --map mapa.txt --dry-run   # só mostra o plano
+memorarias import-claude claude-memory-AAAA-MM-DD.zip --map mapa.txt             # grava (o servidor precisa estar rodando)
+```
+
+O mapa tem uma regra por linha, `prefixo => destino`, onde o prefixo é um caminho do export (`topics`, `areas/firc-crm.md`,
+`projects/FIRC CRM`) e o destino é `global`, `workspace/projeto` ou `ignorar`. Sem `--map`, só `profile.md`, `preferences.md`
+e `topics/` são importados (para o perfil global). Se algum arquivo ficar sem destino, nada é gravado. É seguro rodar de novo.
+
 ### Autenticação do LLM
 
 O `claude -p` usa o login guardado do Claude Code, que expira (`claude auth status --text` mostra quando). Se a

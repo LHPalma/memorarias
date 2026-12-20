@@ -78,3 +78,11 @@ Registro curto do que foi decidido e por quê. Cada item pode ser revisto, mas c
 28. **Falha de login do `claude` vira instrução.** Erro com 401 ou "authenticat" no `claude -p` acrescenta como conferir
     (`claude auth status --text`) e como evitar (`claude setup-token` + `CLAUDE_CODE_OAUTH_TOKEN` só no processo do servidor).
     O memorarias nunca lê, guarda nem repassa esse token: ele só é herdado do ambiente pelo processo filho.
+
+29. **Importação do export de memórias do Claude (`import-claude`).** Lê uma pasta ou `.zip` (tratado como dado: sem executar
+    nada, sem links simbólicos, zip com caminho fora da pasta é recusado) e grava via `/api/import`, que usa o mesmo
+    `WritePage` (sanitização, versão, git) e as mesmas travas do `/api/write` (só `profile/` no global, `sessions/` reservado).
+    O destino de cada arquivo vem de um **mapa** (`prefixo => global | workspace/projeto | ignorar`, prefixo mais longo vence);
+    sem destino ou com colisão, nada é gravado. Páginas de projeto vão para `concepts/`, `decisions/` ou `_rules/` conforme o
+    nome (assim entram na lista de títulos do contexto da sessão); o perfil e os tópicos viram `profile/`. Rodar de novo não
+    altera nada. Cada página termina com a fonte (`> Fonte: export ... arquivo`) e ganha a tag `importado-claude`.
