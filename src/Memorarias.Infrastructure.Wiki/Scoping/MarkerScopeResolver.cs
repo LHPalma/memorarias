@@ -8,13 +8,18 @@ namespace Memorarias.Infrastructure.Wiki.Scoping;
 /// Resolve o escopo a partir da pasta de trabalho. Sobe a árvore procurando o marcador mais próximo:
 /// <c>.memorarias.toml</c> (<c>workspace</c> e <c>project</c> explícitos, e <c>kind</c> opcional: "projetos", o padrão, ou "areas"); sem ele, usa a raiz do repositório git como projeto
 /// do workspace "default"; sem nada, cai em default/geral.
+/// Antes de cair no git, vale o mapa de pastas (<c>scopes.map</c> em ~/.memorarias), se existir; o marcador mais próximo ainda ganha dele.
 /// </summary>
-public sealed partial class MarkerScopeResolver : IScopeResolver
+public sealed partial class MarkerScopeResolver(string? mapFile = null) : IScopeResolver
 {
     public const string MarkerFileName = ".memorarias.toml";
     public const string DefaultWorkspace = "default";
     public const string FallbackProject = "geral";
     private const int MaxLevels = 40;
+
+    private readonly Lock _gate = new();
+    private ScopeMap _map = ScopeMap.Empty;
+    private DateTime _mapStamp = DateTime.MinValue;
 
     public Scope Resolve(string? workingDirectory)
     {
@@ -33,9 +38,34 @@ public sealed partial class MarkerScopeResolver : IScopeResolver
                 gitRoot = directory.Name;
         }
 
+        if (CurrentMap().Match(workingDirectory) is { } mapped) return mapped;
+
         return gitRoot is not null && Slugify(gitRoot) is { Length: > 0 } project
             ? Scope.ForProject(DefaultWorkspace, project)
             : Scope.ForProject(DefaultWorkspace, FallbackProject);
+    }
+
+    /// <summary>Relê o mapa quando o arquivo muda; mapa ausente ou quebrado não derruba o hook (vale o que já estava carregado).</summary>
+    private ScopeMap CurrentMap()
+    {
+        if (mapFile is null) return ScopeMap.Empty;
+        lock (_gate)
+        {
+            try
+            {
+                var stamp = File.Exists(mapFile) ? File.GetLastWriteTimeUtc(mapFile) : DateTime.MinValue;
+                if (stamp != _mapStamp)
+                {
+                    _map = ScopeMap.Load(mapFile);
+                    _mapStamp = stamp;
+                }
+            }
+            catch (Exception ex) when (ex is FormatException or IOException or UnauthorizedAccessException)
+            {
+                // mantém o mapa anterior
+            }
+            return _map;
+        }
     }
 
     /// <summary>Lê só o que interessa do TOML (workspace e project como strings). Marcador inválido é ignorado, não derruba o hook.</summary>

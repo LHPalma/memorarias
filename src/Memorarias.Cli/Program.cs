@@ -7,6 +7,7 @@ using Memorarias.Cli;
 using Memorarias.Cli.Import;
 using Memorarias.Domain.Scopes;
 using Memorarias.Infrastructure.Wiki;
+using Memorarias.Infrastructure.Wiki.Scoping;
 using Memorarias.Server;
 using Memorarias.Cli.Mcp;
 using Microsoft.Extensions.DependencyInjection;
@@ -61,9 +62,10 @@ internal static class Commands
               import-claude PASTA|ZIP [--map ARQUIVO] [--format notion] [--source RÓTULO] [--dry-run]
                                            importa o export de memórias do Claude (ou de Markdown do Notion); o mapa diz para onde cada
                                            grupo vai (sem --map só profile, preferences e topics, no perfil global)
-              import-history [PASTA] [--since AAAA-MM-DD] [--limit N] [--dry-run]
+              import-history [PASTA] [--since AAAA-MM-DD] [--limit N] [--only-mapped] [--dry-run]
                                            importa as conversas antigas do Claude Code (padrão ~/.claude/projects) como sessões,
-                                           com a data original; depois rode `consolidate` para virar memória
+                                           com a data original; --only-mapped só traz pastas do scopes.map;
+                                           depois rode `consolidate` para virar memória
               search "texto" [--cwd PASTA] busca no projeto da pasta e no perfil global
               reindex                      reconstrói o índice SQLite a partir da wiki e atualiza os _index.md
               migrate-layout [--map ARQUIVO] [--dry-run]
@@ -133,17 +135,21 @@ internal static class Commands
         var dryRun = options.Flag("dry-run");
 
         var sessions = new List<HistorySession>();
+        var map = ScopeMap.Load(paths.ScopeMapFile);
+        var onlyMapped = options.Flag("only-mapped");
+        var resolver = new Memorarias.Infrastructure.Wiki.Scoping.MarkerScopeResolver(paths.ScopeMapFile);
         foreach (var file in ClaudeHistory.FindSessionFiles(root))
         {
             if (ClaudeHistory.Read(file) is not { } session) continue;
             if (since is { } min && (session.End ?? session.Start) < min) continue;
+            if (onlyMapped && map.Match(session.Cwd) is null) continue;
             sessions.Add(session);
         }
         sessions = [.. sessions.OrderBy(s => s.Start ?? DateTimeOffset.MinValue)];
         if (limit is { } max) sessions = [.. sessions.Take(max)];
 
         foreach (var s in sessions)
-            Console.WriteLine($"{s.Start:yyyy-MM-dd}  {s.Prompts,4} pedidos  {s.Tools,4} ferramentas  {s.Cwd ?? "(sem pasta)"}");
+            Console.WriteLine($"{s.Start:yyyy-MM-dd}  {s.Prompts,4} pedidos  {s.Tools,4} ferramentas  {resolver.Resolve(s.Cwd).RelativeRoot}  <-  {s.Cwd ?? "(sem pasta)"}");
         Console.WriteLine($"{sessions.Count} sessão(ões), {sessions.Sum(s => s.Prompts)} pedidos, {sessions.Sum(s => s.Tools)} ferramentas.");
         if (dryRun || sessions.Count == 0) { if (dryRun) Console.WriteLine("Simulação: nada foi enviado."); return 0; }
 

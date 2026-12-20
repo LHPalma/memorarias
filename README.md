@@ -64,7 +64,14 @@ workspace = "forte"
 project = "firc"
 ```
 
-Sem o arquivo, o projeto é a raiz do repositório git, dentro do workspace `default`. O marcador aceita ainda `kind = "areas"`
+Sem o arquivo, vale o mapa de pastas `~/.memorarias/scopes.map` (uma regra por linha, a pasta mais específica ganha, relido quando muda):
+
+```
+C:\Users\voce\Documents\GitHub\financarias => pessoal/projetos/financarias
+C:\Users\voce\Documents\GitHub\musica       => pessoal/areas/musica
+```
+
+Sem mapa também, o projeto é a raiz do repositório git, dentro do workspace `default`. O marcador aceita ainda `kind = "areas"`
 para um assunto sem repositório (estudo, hobby); o padrão é `projetos`.
 
 ### Como a wiki fica em disco
@@ -145,7 +152,7 @@ memorarias consolidate --dry-run --limit 3      # só então o LLM extrai decis�
 
 Entram apenas os pedidos do usuário e as ferramentas que alteram arquivos ou rodam comandos, o mesmo que os hooks capturam
 (com os segredos removidos). Respostas, raciocínio, saídas de ferramenta e subagentes ficam de fora. Repetir o comando não duplica nada.
-A pasta de cada sessão decide o escopo; sem `.memorarias.toml` o projeto é a raiz do repositório git, no workspace `default`.
+A pasta de cada sessão decide o escopo (marcador, depois `scopes.map`, depois a raiz do git). `--dry-run` mostra o destino de cada sessão e `--only-mapped` traz só as pastas do `scopes.map`.
 
 ### Autenticação do LLM
 

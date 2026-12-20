@@ -21,7 +21,7 @@ public static class Composition
         services.AddSingleton<IMemoryIndex, SqliteMemoryIndex>();
         services.AddSingleton<ISessionStore, SqliteSessionStore>();
         services.AddSingleton<IWikiStore>(_ => new MarkdownWikiStore(new WikiOptions(paths.Wiki)));
-        services.AddSingleton<IScopeResolver, MarkerScopeResolver>();
+        services.AddSingleton<IScopeResolver>(new MarkerScopeResolver(paths.ScopeMapFile));
         services.TryAddSingleton<ILlmClient>(_ => LlmClientFactory.Create(Environment.GetEnvironmentVariable, LlmClientFactory.FindOnPath));
         services.AddMemorariasApplication();
         return services;
