@@ -142,5 +142,17 @@ internal static class Schema
             INSERT INTO pages_fts(rowid, title, body, tags) VALUES (new.id, new.title, new.body, new.tags);
         END;
         """,
+        // v5: vetores da busca semântica. Presos ao hash do conteúdo (não ao id da página), então o reindex, que recria as páginas,
+        // não perde o trabalho já feito. Um conteúdo pode ter vários trechos; o vetor é float32 little-endian com norma 1.
+        """
+        CREATE TABLE page_vectors (
+            content_hash TEXT NOT NULL,
+            model        TEXT NOT NULL,
+            chunk        INTEGER NOT NULL,
+            dims         INTEGER NOT NULL,
+            vector       BLOB NOT NULL,
+            PRIMARY KEY (content_hash, model, chunk)
+        ) WITHOUT ROWID;
+        """,
     ];
 }
