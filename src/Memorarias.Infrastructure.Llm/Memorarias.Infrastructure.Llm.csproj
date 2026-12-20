@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <ProjectReference Include="..\Memorarias.Application\Memorarias.Application.csproj" />
+  </ItemGroup>
+
+</Project>

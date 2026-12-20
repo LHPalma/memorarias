@@ -7,6 +7,7 @@
   <ItemGroup>
     <ProjectReference Include="..\Memorarias.Application\Memorarias.Application.csproj" />
     <ProjectReference Include="..\Memorarias.Infrastructure.Wiki\Memorarias.Infrastructure.Wiki.csproj" />
+    <ProjectReference Include="..\Memorarias.Infrastructure.Llm\Memorarias.Infrastructure.Llm.csproj" />
     <ProjectReference Include="..\Memorarias.Infrastructure.Sqlite\Memorarias.Infrastructure.Sqlite.csproj" />
   </ItemGroup>
 

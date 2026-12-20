@@ -187,5 +187,19 @@ public class ArgsTests
         Assert.Equal("/x", args.Option("cwd"));
         Assert.Equal("9", args.Option("PORT"));
         Assert.Null(args.Option("nada"));
+        Assert.False(args.Flag("dry-run"));
+    }
+
+    [Fact]
+    public void Flag_nao_engole_o_argumento_seguinte()
+    {
+        var args = new Args(["--dry-run", "--limit", "5", "texto"]);
+        var tail = new Args(["texto", "--dry-run"]);
+
+        Assert.True(args.Flag("dry-run"));
+        Assert.Equal("5", args.Option("limit"));
+        Assert.Equal(["texto"], args.Positional);
+        Assert.True(tail.Flag("dry-run"));
+        Assert.False(new Args(["--dry-run=false"]).Flag("dry-run"));
     }
 }

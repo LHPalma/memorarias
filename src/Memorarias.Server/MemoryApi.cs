@@ -1,4 +1,5 @@
 using Memorarias.Application.Abstractions;
+using Memorarias.Application.Consolidation;
 using Memorarias.Application.Pages;
 using Memorarias.Application.Search;
 using Memorarias.Domain.Pages;
@@ -15,6 +16,8 @@ public sealed record SearchRequest(string Query, string? Cwd = null, int? Limit 
 public sealed record PageRequest(string Path, string? Scope = null, string? Cwd = null);
 
 public sealed record WriteRequest(string Path, string Title, string Body, string[]? Tags = null, string? Scope = null, string? Cwd = null);
+
+public sealed record ConsolidateRequest(bool DryRun = false, int? Limit = null);
 
 public sealed record ListRequest(string? Prefix = null, string? Scope = null, string? Cwd = null, int? Limit = null);
 
@@ -85,6 +88,29 @@ public static class MemoryApi
                 scope = scope.ToString(),
                 pages = pages.Select(p => new { path = p.Path.Value, title = p.Title, updated = p.UpdatedAt }),
             });
+        });
+
+        // Consolidação: lê as sessões pendentes e pede ao LLM o conhecimento durável. Não faz parte do MCP:
+        // é uma rotina do usuário (CLI), não uma ferramenta que o agente dispara sozinho.
+        api.MapPost("/consolidate", async (ConsolidateRequest request, Consolidate consolidate, CancellationToken ct) =>
+        {
+            try
+            {
+                var report = await consolidate.ExecuteAsync(request.Limit ?? Consolidate.DefaultLimit, request.DryRun, ct);
+                return Results.Json(report);
+            }
+            catch (ConsolidationBusyException ex)
+            {
+                return Results.Json(new { error = ex.Message }, statusCode: StatusCodes.Status409Conflict);
+            }
+            catch (LlmUnavailableException ex)
+            {
+                return Results.Json(new { error = ex.Message }, statusCode: StatusCodes.Status503ServiceUnavailable);
+            }
+            catch (LlmException ex)
+            {
+                return Results.Json(new { error = ex.Message }, statusCode: StatusCodes.Status502BadGateway);
+            }
         });
 
         return app;

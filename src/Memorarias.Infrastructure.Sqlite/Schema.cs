@@ -83,5 +83,10 @@ internal static class Schema
         );
         CREATE INDEX ix_handoffs_open ON handoffs (workspace, project, consumed_at, created_at);
         """,
+        // v3: marca de consolidação (quando o LLM já extraiu conhecimento durável da sessão)
+        """
+        ALTER TABLE sessions ADD COLUMN consolidated_at TEXT;
+        CREATE INDEX ix_sessions_pending ON sessions (ended_at) WHERE ended_at IS NOT NULL AND consolidated_at IS NULL;
+        """,
     ];
 }

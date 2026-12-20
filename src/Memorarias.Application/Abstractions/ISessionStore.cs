@@ -29,4 +29,9 @@ public interface ISessionStore
     Task<Handoff?> GetOpenHandoffAsync(Scope scope, SessionId? excluding, CancellationToken ct);
 
     Task MarkHandoffConsumedAsync(long handoffId, DateTimeOffset at, CancellationToken ct);
+
+    /// <summary>Sessões encerradas que ainda não passaram pela consolidação, da mais antiga para a mais nova.</summary>
+    Task<IReadOnlyList<Session>> GetPendingConsolidationAsync(int limit, CancellationToken ct);
+
+    Task MarkConsolidatedAsync(IReadOnlyCollection<SessionId> ids, DateTimeOffset at, CancellationToken ct);
 }

@@ -1,5 +1,6 @@
 using System.Text;
 using Memorarias.Application.Abstractions;
+using Memorarias.Application.Consolidation;
 using Memorarias.Application.Indexing;
 using Memorarias.Application.Search;
 using Memorarias.Cli;
@@ -25,6 +26,7 @@ try
         "serve" => await Commands.ServeAsync(paths, options),
         "hook" => await Commands.HookAsync(paths, options),
         "mcp" => await Commands.McpAsync(paths),
+        "consolidate" => await Commands.ConsolidateAsync(paths, options),
         "init" => Commands.Init(paths),
         "reindex" => await Commands.ReindexAsync(paths),
         "search" => await Commands.SearchAsync(paths, options),
@@ -48,10 +50,15 @@ internal static class Commands
               serve [--port N]             inicia o servidor local (127.0.0.1)
               hook --event E [--agent A]   usado pelos hooks do agente (lê o JSON do stdin)
               mcp                          servidor MCP (stdio) para o agente buscar e gravar notas
+              consolidate [--dry-run] [--limit N]
+                                           extrai decisões, armadilhas e procedimentos das sessões
+                                           encerradas usando um LLM (--dry-run só mostra, não grava)
               search "texto" [--cwd PASTA] busca no projeto da pasta e no perfil global
               reindex                      reconstrói o índice SQLite a partir da wiki
 
             Dados em ~/.memorarias (ou MEMORARIAS_HOME). Porta padrão 47474 (ou MEMORARIAS_PORT).
+            LLM da consolidação: MEMORARIAS_LLM=claude-cli|anthropic|none (padrão: o claude do PATH, depois ANTHROPIC_API_KEY)
+            e MEMORARIAS_LLM_MODEL para escolher o modelo. Quem roda o LLM é o servidor (`serve`), então defina isso nele.
             """);
         return 0;
     }
@@ -83,11 +90,29 @@ internal static class Commands
         return 0;
     }
 
+    public static async Task<int> ConsolidateAsync(MemorariasPaths paths, Args options)
+    {
+        var dryRun = options.Flag("dry-run");
+        int? limit = int.TryParse(options.Option("limit"), out var n) && n > 0 ? n : null;
+
+        // O LLM pode levar minutos por projeto; o servidor segue sendo o único dono do banco e da wiki.
+        using var http = new HttpClient { BaseAddress = new Uri($"http://127.0.0.1:{MemorariasPaths.ResolvePort()}") };
+        var server = new ServerClient(http, paths, TimeSpan.FromMinutes(20));
+        Console.Error.WriteLine(dryRun ? "Consolidando (simulação, nada será gravado)..." : "Consolidando...");
+
+        var report = await server.PostAsync<ConsolidationReport>("/api/consolidate", new { dryRun, limit }, CancellationToken.None)
+            ?? throw new MemoryApiException("resposta vazia do servidor");
+        return ConsolidationPrinter.Print(report, Console.Out);
+    }
+
     public static async Task<int> HookAsync(MemorariasPaths paths, Args options)
     {
         // Um hook nunca pode falhar nem demorar: qualquer problema vira saída vazia e código 0.
         try
         {
+            // O próprio memorarias chama o claude para consolidar; essa chamada não pode virar uma sessão capturada.
+            if (Environment.GetEnvironmentVariable(Memorarias.Infrastructure.Llm.ClaudeCliClient.DisableHooksVariable) == "1") return 0;
+
             var eventName = options.Option("event") ?? string.Empty;
             var agent = options.Option("agent") ?? "claude-code";
 

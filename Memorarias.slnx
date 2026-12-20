@@ -3,6 +3,7 @@
     <Project Path="src/Memorarias.Application/Memorarias.Application.csproj" />
     <Project Path="src/Memorarias.Cli/Memorarias.Cli.csproj" />
     <Project Path="src/Memorarias.Domain/Memorarias.Domain.csproj" />
+    <Project Path="src/Memorarias.Infrastructure.Llm/Memorarias.Infrastructure.Llm.csproj" />
     <Project Path="src/Memorarias.Infrastructure.Sqlite/Memorarias.Infrastructure.Sqlite.csproj" />
     <Project Path="src/Memorarias.Infrastructure.Wiki/Memorarias.Infrastructure.Wiki.csproj" />
     <Project Path="src/Memorarias.Server/Memorarias.Server.csproj" />

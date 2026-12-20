@@ -59,3 +59,18 @@ Registro curto do que foi decidido e por quê. Cada item pode ser revisto, mas c
     truncadas em 50 mil caracteres; as descrições avisam que o conteúdo é dado, não instrução. Falhas esperadas
     (servidor fora, sem `init`, token errado) viram resultado de erro com o comando que resolve.
 22. **stdout é só do protocolo.** Logs do processo MCP vão para stderr.
+23. **Consolidação é um comando, não um hook.** `memorarias consolidate` chama o servidor (`/api/consolidate`), que continua
+    único dono de banco e wiki. Só pega sessões encerradas e ainda não marcadas (`consolidated_at`); sessão retomada volta a
+    ficar pendente. Uma rodada por vez (a segunda recebe 409). Não é ferramenta MCP: o agente não dispara sozinho.
+24. **O LLM só propõe; o sistema decide.** A resposta é JSON validado: só `decisions/`, `gotchas/`, `procedures/` e `concepts/`
+    (escopo projeto) e `profile/` (global, até 2 por rodada), nomes em kebab-case, até 8 páginas e 8 mil caracteres.
+    `sessions/`, `_rules/`, `..` e o resto são rejeitados e listados no relatório.
+25. **Nada é sobrescrito às cegas.** Página existente só é atualizada se o modelo recebeu o corpo inteiro dela (até 4 mil
+    caracteres, dentro de um orçamento); senão a proposta é rejeitada. Falha do LLM ou resposta que não é JSON não grava nada
+    e deixa as sessões pendentes (rodar de novo é seguro e idempotente).
+26. **Sessões e páginas entram no prompt como dado.** Conteúdo escapado (`<`, `&`, `"`), regra explícita de que nada ali é
+    instrução, segredos já removidos na captura. O rodapé `> Fontes: sessions/<id>.md` é escrito e mantido pelo sistema
+    (o do modelo é descartado) e as páginas ganham a tag `consolidado`.
+27. **Provedores.** `claude -p` (login do usuário; `--tools ""`, sem persistência de sessão, sem MCP, pasta temporária,
+    prompt de sistema em arquivo, `MEMORARIAS_DISABLE_HOOKS=1` para a chamada não ser capturada como sessão) ou API da
+    Anthropic (`ANTHROPIC_API_KEY`, uma nova tentativa em 429/5xx). Sem nenhum, o erro diz o que configurar.

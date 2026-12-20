@@ -1,9 +1,11 @@
 using Memorarias.Application;
 using Memorarias.Application.Abstractions;
+using Memorarias.Infrastructure.Llm;
 using Memorarias.Infrastructure.Sqlite;
 using Memorarias.Infrastructure.Wiki;
 using Memorarias.Infrastructure.Wiki.Scoping;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Memorarias.Server;
 
@@ -20,6 +22,7 @@ public static class Composition
         services.AddSingleton<ISessionStore, SqliteSessionStore>();
         services.AddSingleton<IWikiStore>(_ => new MarkdownWikiStore(new WikiOptions(paths.Wiki)));
         services.AddSingleton<IScopeResolver, MarkerScopeResolver>();
+        services.TryAddSingleton<ILlmClient>(_ => LlmClientFactory.Create(Environment.GetEnvironmentVariable, LlmClientFactory.FindOnPath));
         services.AddMemorariasApplication();
         return services;
     }

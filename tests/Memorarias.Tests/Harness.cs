@@ -1,3 +1,5 @@
+using Memorarias.Application.Abstractions;
+using Memorarias.Application.Consolidation;
 using Memorarias.Application.Indexing;
 using Memorarias.Application.Pages;
 using Memorarias.Application.Search;
@@ -25,6 +27,8 @@ public sealed class Harness : IDisposable
     public EndSession EndSession { get; }
     public BuildSessionContext Context { get; }
     public IngestHookEvent Ingest { get; }
+    public FakeLlm Llm { get; } = new();
+    public Consolidate Consolidate { get; }
 
     public Harness()
     {
@@ -38,6 +42,7 @@ public sealed class Harness : IDisposable
         EndSession = new EndSession(Sessions, WritePage, Clock);
         Context = new BuildSessionContext(Index, Sessions, Clock);
         Ingest = new IngestHookEvent(Sessions, Scopes, EndSession, Context, Clock);
+        Consolidate = new Consolidate(Sessions, Index, WritePage, Llm, Clock);
     }
 
     /// <summary>Cria uma pasta de projeto com o marcador .memorarias.toml e devolve o caminho.</summary>
@@ -58,5 +63,21 @@ public sealed class Harness : IDisposable
     {
         Database.Dispose();
         Dir.Dispose();
+    }
+}
+
+/// <summary>LLM de mentira: devolve o que o teste mandar e guarda os pedidos recebidos.</summary>
+public sealed class FakeLlm : ILlmClient
+{
+    public List<LlmRequest> Requests { get; } = [];
+
+    public Func<LlmRequest, string> Handler { get; set; } = _ => "{\"pages\":[]}";
+
+    public string Name => "fake";
+
+    public Task<string> CompleteAsync(LlmRequest request, CancellationToken ct)
+    {
+        Requests.Add(request);
+        return Task.FromResult(Handler(request));
     }
 }

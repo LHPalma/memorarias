@@ -20,9 +20,10 @@ src/
   Memorarias.Domain                 entidades, value objects, sanitização (sem I/O)
   Memorarias.Application            casos de uso + portas (IWikiStore, IMemoryIndex)
   Memorarias.Infrastructure.Wiki    markdown em disco, escrita atômica, git (LibGit2Sharp)
+  Memorarias.Infrastructure.Llm     clientes de LLM (CLI do Claude Code e API da Anthropic)
   Memorarias.Infrastructure.Sqlite  índice, writer único, FTS5
   Memorarias.Server                 servidor local (ASP.NET) com /hook, composition root e autenticação
-  Memorarias.Cli                    comando `memorarias` (dotnet tool): serve, hook, mcp, init, search, reindex
+  Memorarias.Cli                    comando `memorarias` (dotnet tool): serve, hook, mcp, consolidate, init, search, reindex
 tests/Memorarias.Tests
 docs/DECISIONS.md
 ```
@@ -39,7 +40,10 @@ Pronto e testado (Windows e Linux no CI):
 - Servidor MCP (`memorarias mcp`, stdio): o agente busca, lê, lista e grava notas (`memory_search`,
   `memory_read_page`, `memory_list_pages`, `memory_write_page`).
 
-Próximos passos: consolidação com LLM,
+- Consolidação com LLM (`memorarias consolidate`): lê as sessões encerradas e grava decisões, armadilhas,
+  procedimentos e conceitos como páginas da wiki, com a lista das sessões de origem.
+
+Próximos passos:
 sincronização (Obsidian, Drive, Notion) e outros agentes além do Claude Code.
 
 ## Como usar
@@ -70,6 +74,18 @@ claude mcp add memorarias -- memorarias mcp
 
 O projeto vem da pasta onde o agente está rodando, não do que o modelo diz. Gravar no perfil global só é
 aceito para caminhos em `profile/`, e o texto que volta das ferramentas é histórico a confirmar, nunca ordem.
+
+Consolidação (depois de algumas sessões):
+
+```bash
+memorarias consolidate --dry-run   # mostra o que gravaria, sem gravar
+memorarias consolidate             # grava e marca as sessões como consolidadas (--limit N, padrão 10)
+```
+
+Quem chama o LLM é o servidor (`serve`). Por padrão ele usa o `claude` do PATH (o seu login do Claude Code,
+sem ferramentas, sem sessão salva e com os hooks desligados); sem ele, usa `ANTHROPIC_API_KEY`.
+`MEMORARIAS_LLM=claude-cli|anthropic|none` força a escolha e `MEMORARIAS_LLM_MODEL` troca o modelo.
+O texto das sessões (já sem segredos) é enviado ao provedor escolhido.
 
 Outros comandos: `memorarias search "texto"` e `memorarias reindex`.
 Se o servidor estiver fora do ar, os hooks guardam os eventos num spool local (sem segredos) e entregam depois.

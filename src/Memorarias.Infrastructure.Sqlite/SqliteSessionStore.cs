@@ -19,7 +19,8 @@ public sealed class SqliteSessionStore(SqliteDatabase database) : ISessionStore
                     VALUES ($id, $agent, $w, $p, $now, $now)
                     ON CONFLICT (id) DO UPDATE SET
                         last_activity_at = excluded.last_activity_at,
-                        ended_at = CASE WHEN $reopen = 1 THEN NULL ELSE sessions.ended_at END
+                        ended_at = CASE WHEN $reopen = 1 THEN NULL ELSE sessions.ended_at END,
+                        consolidated_at = CASE WHEN $reopen = 1 THEN NULL ELSE sessions.consolidated_at END
                     """;
                 insert.Parameters.AddWithValue("$id", id.Value);
                 insert.Parameters.AddWithValue("$agent", agent.ToString());
@@ -154,6 +155,45 @@ public sealed class SqliteSessionStore(SqliteDatabase database) : ISessionStore
             command.Parameters.AddWithValue("$at", Format(at));
             command.Parameters.AddWithValue("$id", handoffId);
             command.ExecuteNonQuery();
+            return 0;
+        }, ct);
+
+    public Task<IReadOnlyList<Session>> GetPendingConsolidationAsync(int limit, CancellationToken ct)
+    {
+        using var connection = database.OpenReader();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT id, agent, workspace, project, started_at, last_activity_at, ended_at FROM sessions
+            WHERE ended_at IS NOT NULL AND consolidated_at IS NULL
+            ORDER BY ended_at, id LIMIT $limit
+            """;
+        command.Parameters.AddWithValue("$limit", Math.Clamp(limit, 1, 1_000));
+
+        var result = new List<Session>();
+        using var reader = command.ExecuteReader();
+        while (reader.Read())
+            result.Add(new Session(
+                SessionId.Parse(reader.GetString(0)),
+                Enum.Parse<AgentKind>(reader.GetString(1)),
+                Scope.FromDirectories(reader.GetString(2), reader.GetString(3)),
+                Parse(reader.GetString(4)),
+                Parse(reader.GetString(5)),
+                Parse(reader.GetString(6))));
+        return Task.FromResult<IReadOnlyList<Session>>(result);
+    }
+
+    public Task MarkConsolidatedAsync(IReadOnlyCollection<SessionId> ids, DateTimeOffset at, CancellationToken ct) =>
+        database.WriteAsync((connection, transaction) =>
+        {
+            foreach (var id in ids)
+            {
+                using var command = connection.CreateCommand();
+                command.Transaction = transaction;
+                command.CommandText = "UPDATE sessions SET consolidated_at = $at WHERE id = $id AND ended_at IS NOT NULL";
+                command.Parameters.AddWithValue("$at", Format(at));
+                command.Parameters.AddWithValue("$id", id.Value);
+                command.ExecuteNonQuery();
+            }
             return 0;
         }, ct);
 

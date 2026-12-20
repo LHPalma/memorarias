@@ -1,3 +1,4 @@
+using Memorarias.Application.Consolidation;
 using Memorarias.Application.Indexing;
 using Memorarias.Application.Pages;
 using Memorarias.Application.Search;
@@ -20,6 +21,7 @@ public static class DependencyInjection
         services.AddSingleton<EndSession>();
         services.AddSingleton<BuildSessionContext>();
         services.AddSingleton<IngestHookEvent>();
+        services.AddSingleton<Consolidate>();
         return services;
     }
 }

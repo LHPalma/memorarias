@@ -24,6 +24,7 @@
     <ProjectReference Include="..\..\src\Memorarias.Domain\Memorarias.Domain.csproj" />
     <ProjectReference Include="..\..\src\Memorarias.Application\Memorarias.Application.csproj" />
     <ProjectReference Include="..\..\src\Memorarias.Infrastructure.Wiki\Memorarias.Infrastructure.Wiki.csproj" />
+    <ProjectReference Include="..\..\src\Memorarias.Infrastructure.Llm\Memorarias.Infrastructure.Llm.csproj" />
     <ProjectReference Include="..\..\src\Memorarias.Infrastructure.Sqlite\Memorarias.Infrastructure.Sqlite.csproj" />
     <ProjectReference Include="..\..\src\Memorarias.Server\Memorarias.Server.csproj" />
     <ProjectReference Include="..\..\src\Memorarias.Cli\Memorarias.Cli.csproj" />
