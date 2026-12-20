@@ -113,7 +113,7 @@ internal static class Commands
         int? limit = int.TryParse(options.Option("limit"), out var n) && n > 0 ? n : null;
 
         // O LLM pode levar minutos por projeto; o servidor segue sendo o único dono do banco e da wiki.
-        using var http = new HttpClient { BaseAddress = new Uri($"http://127.0.0.1:{MemorariasPaths.ResolvePort()}") };
+        using var http = new HttpClient { Timeout = Timeout.InfiniteTimeSpan, BaseAddress = new Uri($"http://127.0.0.1:{MemorariasPaths.ResolvePort()}") };
         var server = new ServerClient(http, paths, TimeSpan.FromMinutes(20));
         Console.Error.WriteLine(dryRun ? "Consolidando (simulação, nada será gravado)..." : "Consolidando...");
 
@@ -153,7 +153,7 @@ internal static class Commands
         Console.WriteLine($"{sessions.Count} sessão(ões), {sessions.Sum(s => s.Prompts)} pedidos, {sessions.Sum(s => s.Tools)} ferramentas.");
         if (dryRun || sessions.Count == 0) { if (dryRun) Console.WriteLine("Simulação: nada foi enviado."); return 0; }
 
-        using var http = new HttpClient { BaseAddress = new Uri($"http://127.0.0.1:{MemorariasPaths.ResolvePort()}") };
+        using var http = new HttpClient { Timeout = Timeout.InfiniteTimeSpan, BaseAddress = new Uri($"http://127.0.0.1:{MemorariasPaths.ResolvePort()}") };
         var server = new ServerClient(http, paths, TimeSpan.FromSeconds(60));
         int stored = 0, duplicate = 0, ignored = 0, rejected = 0;
         foreach (var session in sessions)
@@ -204,7 +204,7 @@ internal static class Commands
 
         if (options.Flag("dry-run")) { Console.WriteLine("Simulação: nada foi gravado."); return 0; }
 
-        using var http = new HttpClient { BaseAddress = new Uri($"http://127.0.0.1:{MemorariasPaths.ResolvePort()}") };
+        using var http = new HttpClient { Timeout = Timeout.InfiniteTimeSpan, BaseAddress = new Uri($"http://127.0.0.1:{MemorariasPaths.ResolvePort()}") };
         var server = new ServerClient(http, paths, TimeSpan.FromSeconds(30));
         var created = 0;
         var unchanged = 0;
