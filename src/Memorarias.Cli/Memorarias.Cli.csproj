@@ -1,0 +1,17 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <ProjectReference Include="..\Memorarias.Application\Memorarias.Application.csproj" />
+    <ProjectReference Include="..\Memorarias.Infrastructure.Wiki\Memorarias.Infrastructure.Wiki.csproj" />
+    <ProjectReference Include="..\Memorarias.Infrastructure.Sqlite\Memorarias.Infrastructure.Sqlite.csproj" />
+    <ProjectReference Include="..\Memorarias.Server\Memorarias.Server.csproj" />
+  </ItemGroup>
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+</Project>

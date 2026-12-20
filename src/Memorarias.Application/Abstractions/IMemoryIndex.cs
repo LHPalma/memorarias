@@ -1,0 +1,29 @@
+using Memorarias.Domain.Pages;
+using Memorarias.Domain.Scopes;
+
+namespace Memorarias.Application.Abstractions;
+
+public sealed record SearchQuery(string Text, Scope Scope, int Limit = 10);
+
+public sealed record SearchHit(Scope Scope, PagePath Path, string Title, string Snippet, double Score);
+
+public sealed record PageVersion(int Version, string ContentHash, DateTimeOffset CreatedAt);
+
+/// <summary>
+/// Porta do índice derivado (SQLite). Pode ser apagado e reconstruído a partir da wiki a qualquer momento.
+/// </summary>
+public interface IMemoryIndex
+{
+    Task<Page?> GetAsync(Scope scope, PagePath path, CancellationToken ct);
+
+    /// <summary>Grava a página como versão atual e guarda a anterior no histórico (supersession).</summary>
+    Task UpsertAsync(Page page, CancellationToken ct);
+
+    Task<IReadOnlyList<PageVersion>> HistoryAsync(Scope scope, PagePath path, CancellationToken ct);
+
+    /// <summary>Busca full-text dentro de um único escopo. Ordenado do mais para o menos relevante.</summary>
+    Task<IReadOnlyList<SearchHit>> SearchAsync(SearchQuery query, CancellationToken ct);
+
+    /// <summary>Esvazia o índice. Usado só pelo reindex.</summary>
+    Task ResetAsync(CancellationToken ct);
+}
