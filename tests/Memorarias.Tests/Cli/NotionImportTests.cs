@@ -46,6 +46,22 @@ public sealed class NotionImportTests : IDisposable
         Assert.Contains("> Fonte: export do Notion, `🏰 História da Europa/Muralha de Adriano.md`", item.Body);
     }
 
+    [Theory]
+    [InlineData("pessoal/conhecimento", "projeto")]
+    [InlineData("global", "perfil")]
+    public void Tag_de_tipo_segue_o_destino_e_a_de_origem_segue_a_fonte(string destino, string tipo)
+    {
+        var file = new ExportFile("Pasta/Nota.md", "Nota", null, [], "corpo");
+
+        var notion = Assert.Single(ImportPlanner.Plan([file], ImportMap.Parse($"Pasta => {destino}"), null, NotionExport.SourceLabel).Items);
+        var outra = Assert.Single(ImportPlanner.Plan([file], ImportMap.Parse($"Pasta => {destino}"), null, "docs de um repositório").Items);
+        var claude = Assert.Single(ImportPlanner.Plan([file], ImportMap.Parse($"Pasta => {destino}"), null).Items);
+
+        Assert.Equal(["importado-notion", tipo], notion.Tags);
+        Assert.Equal(["importado", tipo], outra.Tags);
+        Assert.Equal([ImportPlanner.ImportTag, tipo], claude.Tags);
+    }
+
     [Fact]
     public void Mapa_aceita_secao_e_recusa_secao_desconhecida()
     {

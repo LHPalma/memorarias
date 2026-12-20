@@ -58,6 +58,12 @@ public static partial class ImportPlanner
         return new ImportPlan(items, unmapped, conflicts, ignored);
     }
 
+    /// <summary>Tag de origem: a do export do Claude é a original; Notion e o resto ganham a sua.</summary>
+    private static string OriginTag(string sourceLabel)
+        => sourceLabel == ClaudeSource ? ImportTag
+            : sourceLabel == NotionExport.SourceLabel ? "importado-notion"
+            : "importado";
+
     private static ImportItem Build(ExportFile file, ImportTarget target, string? exportDate, string sourceLabel)
     {
         var slug = Slug(file.Name);
@@ -65,7 +71,8 @@ public static partial class ImportPlanner
         var kind = file.RelativePath.StartsWith("topics/", StringComparison.OrdinalIgnoreCase) ? "topico"
             : file.RelativePath.Contains("areas/", StringComparison.OrdinalIgnoreCase) ? "area"
             : file.RelativePath.StartsWith("projects/", StringComparison.OrdinalIgnoreCase) ? "projeto-claude"
-            : "perfil";
+            : target.IsGlobal ? "perfil"
+            : "projeto";
 
         string path;
         if (target.IsGlobal)
@@ -90,7 +97,7 @@ public static partial class ImportPlanner
         body.Append(file.Body.Length > 0 ? file.Body : "(sem conteúdo)");
         body.Append($"\n\n> Fonte: {sourceLabel}").Append(exportDate is null ? "" : $" ({exportDate})").Append($", `{file.RelativePath}`");
 
-        return new ImportItem(target.Workspace, target.Project, path, title, body.ToString(), [ImportTag, kind], file.RelativePath);
+        return new ImportItem(target.Workspace, target.Project, path, title, body.ToString(), [OriginTag(sourceLabel), kind], file.RelativePath);
     }
 
     /// <summary>Título curto: a descrição até o primeiro " — " (ou cortada em palavra); sem descrição, o nome do arquivo.</summary>
