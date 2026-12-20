@@ -74,3 +74,7 @@ Registro curto do que foi decidido e por quê. Cada item pode ser revisto, mas c
 27. **Provedores.** `claude -p` (login do usuário; `--tools ""`, sem persistência de sessão, sem MCP, pasta temporária,
     prompt de sistema em arquivo, `MEMORARIAS_DISABLE_HOOKS=1` para a chamada não ser capturada como sessão) ou API da
     Anthropic (`ANTHROPIC_API_KEY`, uma nova tentativa em 429/5xx). Sem nenhum, o erro diz o que configurar.
+
+28. **Falha de login do `claude` vira instrução.** Erro com 401 ou "authenticat" no `claude -p` acrescenta como conferir
+    (`claude auth status --text`) e como evitar (`claude setup-token` + `CLAUDE_CODE_OAUTH_TOKEN` só no processo do servidor).
+    O memorarias nunca lê, guarda nem repassa esse token: ele só é herdado do ambiente pelo processo filho.

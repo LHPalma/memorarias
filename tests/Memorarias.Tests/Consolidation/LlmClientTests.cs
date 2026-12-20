@@ -154,6 +154,32 @@ public sealed class LlmClientTests : IDisposable
     }
 
     [Fact]
+    public async Task Cli_com_erro_de_autenticacao_sugere_status_e_setup_token()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        // O claude real escreve este erro no stdout, não no stderr.
+        var exe = FakeClaude("echo 'Failed to authenticate. API Error: 401 OAuth access token is invalid.'\nexit 1");
+
+        var error = await Assert.ThrowsAsync<LlmException>(() => new ClaudeCliClient(exe).CompleteAsync(new LlmRequest("s", "u"), default));
+
+        Assert.Contains("401", error.Message);
+        Assert.Contains("claude auth status", error.Message);
+        Assert.Contains("setup-token", error.Message);
+        Assert.Contains("CLAUDE_CODE_OAUTH_TOKEN", error.Message);
+    }
+
+    [Fact]
+    public async Task Cli_com_outro_erro_nao_leva_a_dica_de_login()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        var exe = FakeClaude("echo 'modelo desconhecido' >&2\nexit 2");
+
+        var error = await Assert.ThrowsAsync<LlmException>(() => new ClaudeCliClient(exe).CompleteAsync(new LlmRequest("s", "u"), default));
+
+        Assert.DoesNotContain("setup-token", error.Message);
+    }
+
+    [Fact]
     public async Task Cli_que_trava_e_interrompido_pelo_tempo_limite()
     {
         if (OperatingSystem.IsWindows()) return;

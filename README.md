@@ -87,6 +87,20 @@ sem ferramentas, sem sessão salva e com os hooks desligados); sem ele, usa `ANT
 `MEMORARIAS_LLM=claude-cli|anthropic|none` força a escolha e `MEMORARIAS_LLM_MODEL` troca o modelo.
 O texto das sessões (já sem segredos) é enviado ao provedor escolhido.
 
+### Autenticação do LLM
+
+O `claude -p` usa o login guardado do Claude Code, que expira (`claude auth status --text` mostra quando). Se a
+consolidação falhar com `401`, entre de novo com `/login`. Para rodar sem depender do navegador, gere um token de um ano
+com `claude setup-token` e defina `CLAUDE_CODE_OAUTH_TOKEN` **só no terminal em que roda `memorarias serve`**
+(PowerShell: `$env:CLAUDE_CODE_OAUTH_TOKEN = "<token>"`, entre aspas; Bash: `export CLAUDE_CODE_OAUTH_TOKEN=<token>`).
+
+- O token só dá acesso a inferência (não abre Remote Control nem conectores do claude.ai) e deve ser tratado como senha:
+  nada de `settings.json`, repositório ou variável permanente do sistema.
+- Precedência do Claude Code: `ANTHROPIC_API_KEY` vence o token, e o token vence o login guardado. Definido globalmente,
+  ele passaria a valer também para o seu `claude` interativo, sem aviso.
+- Teste antes: `"Responda só OK" | claude -p --tools ""`. Há relatos de 401 com setup-token em algumas versões;
+  nesse caso use `ANTHROPIC_API_KEY` com `MEMORARIAS_LLM=anthropic`.
+
 Outros comandos: `memorarias search "texto"` e `memorarias reindex`.
 Se o servidor estiver fora do ar, os hooks guardam os eventos num spool local (sem segredos) e entregam depois.
 

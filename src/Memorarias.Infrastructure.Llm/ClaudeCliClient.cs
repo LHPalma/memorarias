@@ -76,7 +76,10 @@ public sealed class ClaudeCliClient(string executable, string? model = null, Tim
                 await process.WaitForExitAsync(limit.Token);
                 var text = (await output).Trim();
                 if (process.ExitCode != 0)
-                    throw new LlmException($"o claude terminou com código {process.ExitCode}: {Short(await error, text)}");
+                {
+                    var detail = Short(await error, text);
+                    throw new LlmException($"o claude terminou com código {process.ExitCode}: {detail}{AuthHint(detail)}");
+                }
                 if (text.Length == 0) throw new LlmException("o claude respondeu sem texto.");
                 return text;
             }
@@ -112,6 +115,12 @@ public sealed class ClaudeCliClient(string executable, string? model = null, Tim
             start.FileName = path;
         }
     }
+
+    /// <summary>Login expirado é a falha mais comum do <c>claude -p</c> sem navegador: diz como checar e como evitar.</summary>
+    private static string AuthHint(string detail) =>
+        detail.Contains("401", StringComparison.Ordinal) || detail.Contains("authenticat", StringComparison.OrdinalIgnoreCase)
+            ? " Dica: confira o login com `claude auth status --text`; para uso sem navegador gere um token com `claude setup-token` e defina CLAUDE_CODE_OAUTH_TOKEN no terminal em que roda `memorarias serve`."
+            : string.Empty;
 
     private static string Short(string stderr, string stdout)
     {
