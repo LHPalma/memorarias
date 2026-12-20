@@ -26,6 +26,7 @@ public static class ConsolidationPrompt
            procedures/ (passo a passo que se repete), concepts/ (como algo funciona, vocabulário do projeto).
            Caminho: seção/nome-em-kebab-case.md, só letras minúsculas sem acento, números e hífens (ex.: decisions/usar-sqlite.md).
         3. Escreva só o que as sessões sustentam. Não invente motivos: se o porquê não aparece, registre o fato sem inventar a razão.
+           Não acrescente conselhos, contornos, consequências, exemplos ou sugestões que o usuário não tenha dito: o que não foi dito não se escreve.
         4. Não grave: andamento da tarefa de hoje, o que o código já mostra por si, segredos, tokens, senhas, dados pessoais.
         5. Para ATUALIZAR uma página existente, ela precisa estar com completa="sim"; devolva o corpo inteiro já mesclado com o conteúdo antigo.
            Páginas com completa="nao" não podem ser reescritas: se tiver algo novo a dizer, crie uma página com nome novo.
@@ -34,6 +35,9 @@ public static class ConsolidationPrompt
         7. Prefira poucas páginas boas a muitas fracas. Se nada vale guardar, responda {"pages":[]}.
         8. Escreva no idioma predominante dos pedidos do usuário. Corpo em markdown curto e objetivo (no máximo ~40 linhas).
         9. Não escreva rodapé de fontes; o sistema acrescenta.
+        10. Cada página trata de um único assunto: se o usuário falou de duas coisas, crie duas páginas.
+            Regra de processo que o usuário quer sempre seguida (ex.: "sempre rode X antes de commitar") vai em procedures/,
+            e só vai em gotchas/ o que deu errado ou pode dar errado.
 
         Responda SOMENTE com JSON, sem texto antes ou depois, neste formato:
         {"pages":[{"scope":"project","path":"decisions/exemplo.md","title":"Título curto","body":"markdown","tags":["etiqueta"]}]}
