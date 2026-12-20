@@ -23,7 +23,7 @@ src/
   Memorarias.Infrastructure.Llm     clientes de LLM (CLI do Claude Code e API da Anthropic)
   Memorarias.Infrastructure.Sqlite  índice, writer único, FTS5
   Memorarias.Server                 servidor local (ASP.NET) com /hook, composition root e autenticação
-  Memorarias.Cli                    comando `memorarias` (dotnet tool): serve, hook, mcp, consolidate, import-claude, import-history, init, search, reindex, migrate-layout
+  Memorarias.Cli                    comando `memorarias` (dotnet tool): serve, hook, mcp, consolidate, import-claude, import-history, snapshot-docs, init, search, reindex, migrate-layout
 tests/Memorarias.Tests
 docs/DECISIONS.md
 ```
@@ -153,6 +153,20 @@ memorarias consolidate --dry-run --limit 3      # só então o LLM extrai decis�
 Entram apenas os pedidos do usuário e as ferramentas que alteram arquivos ou rodam comandos, o mesmo que os hooks capturam
 (com os segredos removidos). Respostas, raciocínio, saídas de ferramenta e subagentes ficam de fora. Repetir o comando não duplica nada.
 A pasta de cada sessão decide o escopo (marcador, depois `scopes.map`, depois a raiz do git). `--dry-run` mostra o destino de cada sessão e `--only-mapped` traz só as pastas do `scopes.map`.
+
+### Cópia de documentos (`raw/`)
+
+Os resumos de SRS e ADRs ficam na wiki; o original continua no repositório. Para guardar também uma cópia completa, fora da busca
+e do contexto das sessões:
+
+```bash
+memorarias snapshot-docs C:\\repos\\loja --dry-run           # lista o que seria copiado (texto até 512 KB, no máximo 20 MB)
+memorarias snapshot-docs C:\\repos\\loja --path docs         # copia para <escopo>/raw/docs/ (pare o servidor antes)
+```
+
+A pasta `raw/` é reservada: nenhuma página pode ter esse nome, nada nela é indexado, e ela vai no git da wiki. A cópia é um espelho
+(o que sumiu da origem sai dela) e ganha ao lado `raw/docs.origem.txt` com o repositório (sem usuário nem senha), o ramo e o commit.
+O escopo vem do marcador, do `scopes.map` ou de `--to workspace/projeto`.
 
 ### Autenticação do LLM
 

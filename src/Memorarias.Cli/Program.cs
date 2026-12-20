@@ -35,6 +35,7 @@ try
         "init" => Commands.Init(paths),
         "reindex" => await Commands.ReindexAsync(paths),
         "migrate-layout" => await Commands.MigrateLayoutAsync(paths, options),
+        "snapshot-docs" => await Commands.SnapshotDocsAsync(paths, options),
         "search" => await Commands.SearchAsync(paths, options),
         _ => Commands.Help(),
     };
@@ -66,6 +67,9 @@ internal static class Commands
                                            importa as conversas antigas do Claude Code (padrão ~/.claude/projects) como sessões,
                                            com a data original; --only-mapped só traz pastas do scopes.map;
                                            depois rode `consolidate` para virar memória
+              snapshot-docs REPO [--path docs] [--name docs] [--to workspace/projeto] [--dry-run]
+                                           copia os documentos do repositório (SRS, ADRs) para <escopo>/raw/<nome>/, fora da busca e do
+                                           contexto, com a origem e o commit. É um espelho. Pare o servidor antes
               search "texto" [--cwd PASTA] busca no projeto da pasta e no perfil global
               reindex                      reconstrói o índice SQLite a partir da wiki e atualiza os _index.md
               migrate-layout [--map ARQUIVO] [--dry-run]
@@ -324,6 +328,59 @@ internal static class Commands
         var log = plan.Moves.Select(m => new LogEntry(Scope.ForProject(m.Workspace, m.Name, m.Category), $"layout migrado de {m.From} para {m.To} ({m.Pages} página(s))")).ToList();
         var maps = await services.GetRequiredService<RebuildIndexes>().ExecuteAsync(log);
         Console.WriteLine($"Mapas: {maps.Written} arquivo(s) _index.md gravado(s), {maps.Removed} removido(s).");
+        return 0;
+    }
+
+    public static async Task<int> SnapshotDocsAsync(MemorariasPaths paths, Args options)
+    {
+        var repo = options.Positional.Count > 0 ? Path.GetFullPath(options.Positional[0]) : null;
+        if (repo is null || !Directory.Exists(repo)) { Console.Error.WriteLine("uso: memorarias snapshot-docs REPO [--path docs] [--name docs] [--to workspace/projeto] [--dry-run]"); return 2; }
+
+        var relative = (options.Option("path") is { Length: > 0 } p ? p : "docs").Replace('\\', '/').Trim('/');
+        var name = options.Option("name") is { Length: > 0 } n ? n : relative.Replace('/', '-');
+        var source = Path.GetFullPath(Path.Combine(repo, relative.Replace('/', Path.DirectorySeparatorChar)));
+        if (!source.StartsWith(repo.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar, StringComparison.Ordinal))
+        {
+            Console.Error.WriteLine("--path precisa ficar dentro do repositório.");
+            return 2;
+        }
+
+        Scope scope;
+        if (options.Option("to") is { Length: > 0 } to)
+        {
+            var parts = to.Split('/', StringSplitOptions.TrimEntries);
+            scope = parts switch
+            {
+                [var ws, var project] => Scope.ForProject(ws, project),
+                [var ws, var kind, var project] when ScopeCategories.TryParse(kind, out var category) => Scope.ForProject(ws, project, category),
+                _ => throw new MemoryApiException("--to espera workspace/projeto ou workspace/projetos|areas/projeto"),
+            };
+        }
+        else
+        {
+            scope = new MarkerScopeResolver(paths.ScopeMapFile).Resolve(repo);
+        }
+
+        var files = RawSnapshot.Collect(source, out var skipped);
+        Console.WriteLine($"{files.Count} arquivo(s) de {relative}/ para {scope}/raw/{name}/ ({files.Sum(f => (long)f.Content.Length) / 1024} KB); {skipped.Count} ignorado(s) (não é texto, grande demais ou link).");
+        if (files.Count == 0) { Console.Error.WriteLine("Nada para copiar."); return 1; }
+        if (options.Flag("dry-run")) { Console.WriteLine("Simulação: nada foi copiado."); return 0; }
+
+        if (ServerIsRunning(MemorariasPaths.ResolvePort()))
+        {
+            Console.Error.WriteLine("O servidor do memorarias está rodando. Pare-o antes de copiar documentos.");
+            return 1;
+        }
+
+        var origin = GitOrigin.Describe(repo, relative, files.Count, DateTimeOffset.UtcNow);
+        var result = RawSnapshot.Apply(paths.Wiki, scope, name, files, origin);
+
+        await using var services = new ServiceCollection().AddMemorarias(paths).BuildServiceProvider();
+        var wiki = services.GetRequiredService<IWikiStore>();
+        var commit = await wiki.CheckpointAsync($"raw: {scope}/{name} (+{result.Added} ~{result.Updated} -{result.Removed})", CancellationToken.None);
+        Console.WriteLine($"{result.Added} nova(s), {result.Updated} atualizada(s), {result.Removed} removida(s), {result.Unchanged} igual(is)" + (commit is null ? "." : $"; commit {commit[..7]} na wiki (sem push)."));
+        if (result.Changed)
+            await services.GetRequiredService<RebuildIndexes>().ExecuteAsync([new LogEntry(scope, $"cópia de documentos em raw/{name}/: +{result.Added} ~{result.Updated} -{result.Removed} ({files.Count} arquivo(s))")]);
         return 0;
     }
 

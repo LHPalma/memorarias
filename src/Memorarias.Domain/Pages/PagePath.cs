@@ -13,6 +13,9 @@ public readonly record struct PagePath
 
     public const string LogFileName = "_log.md";
 
+    /// <summary>Pasta de cópias de documentos (SRS, ADRs) de um escopo: fica na wiki e no git, mas não é memória nem entra na busca.</summary>
+    public const string RawDirectoryName = "raw";
+
     public string Value { get; }
 
     private PagePath(string value) => Value = value;
@@ -34,6 +37,9 @@ public readonly record struct PagePath
         if (raw.Contains('\\')) return Fail("use '/' como separador", out error);
         if (raw.StartsWith('/')) return Fail("caminho absoluto não é permitido", out error);
         if (!raw.EndsWith(".md", StringComparison.Ordinal)) return Fail("a página precisa terminar em .md", out error);
+
+        if (raw.StartsWith(RawDirectoryName + "/", StringComparison.OrdinalIgnoreCase))
+            return Fail($"'{RawDirectoryName}/' é reservada para cópias de documentos, não para páginas", out error);
 
         foreach (var segment in raw.Split('/'))
         {
