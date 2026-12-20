@@ -11,7 +11,7 @@ internal static class Schema
             id          INTEGER PRIMARY KEY,
             workspace   TEXT NOT NULL,
             project     TEXT NOT NULL,
-            path        TEXT NOT NULL,
+            path        TEXT NOT NULL COLLATE NOCASE,
             title       TEXT NOT NULL,
             body        TEXT NOT NULL,
             tags        TEXT NOT NULL DEFAULT '',

@@ -174,3 +174,46 @@ public class ConsistenciaTests : IDisposable
         Assert.Equal(1, again.Version);
     }
 }
+
+public class CaixaDoCaminhoTests : IDisposable
+{
+    private static readonly Scope Firc = Scope.ForProject("forte", "firc");
+    private readonly TempDirectory _dir = new();
+    private readonly SqliteDatabase _db;
+    private readonly MarkdownWikiStore _wiki;
+    private readonly SqliteMemoryIndex _index;
+
+    public CaixaDoCaminhoTests()
+    {
+        _wiki = new MarkdownWikiStore(new WikiOptions(_dir.Combine("wiki")));
+        _db = new SqliteDatabase(_dir.Combine("db", "memory.sqlite"));
+        _index = new SqliteMemoryIndex(_db);
+    }
+
+    public void Dispose()
+    {
+        _db.Dispose();
+        _dir.Dispose();
+    }
+
+    [Fact]
+    public async Task Mesma_pagina_com_caixa_diferente_vira_uma_so_versao_em_qualquer_sistema()
+    {
+        var writer = new WritePage(_wiki, _index, TimeProvider.System);
+        await writer.ExecuteAsync(new WritePageCommand(Firc, "concepts/Cache.md", "Cache", "um"));
+
+        var second = await writer.ExecuteAsync(new WritePageCommand(Firc, "concepts/cache.md", "Cache", "dois"));
+
+        Assert.Equal(2, second.Version);
+        Assert.Equal("concepts/Cache.md", second.Path.Value); // mantém a grafia original
+        var files = Directory.EnumerateFiles(_dir.Combine("wiki", "forte", "firc"), "*.md", SearchOption.AllDirectories).ToList();
+        Assert.Single(files);
+    }
+
+    [Fact]
+    public async Task Wiki_grava_gitattributes_para_fim_de_linha_estavel()
+    {
+        await Task.CompletedTask;
+        Assert.Equal("*.md text eol=lf\n", await File.ReadAllTextAsync(_dir.Combine("wiki", ".gitattributes")));
+    }
+}

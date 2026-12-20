@@ -14,7 +14,7 @@ public sealed class SqliteMemoryIndex(SqliteDatabase database) : IMemoryIndex
         using var connection = database.OpenReader();
         using var command = connection.CreateCommand();
         command.CommandText = """
-            SELECT title, body, tags, version, updated_at FROM pages
+            SELECT path, title, body, tags, version, updated_at FROM pages
             WHERE workspace = $w AND project = $p AND path = $path
             """;
         command.Parameters.AddWithValue("$w", scope.Workspace);
@@ -27,12 +27,12 @@ public sealed class SqliteMemoryIndex(SqliteDatabase database) : IMemoryIndex
         return Task.FromResult<Page?>(new Page
         {
             Scope = scope,
-            Path = path,
-            Title = reader.GetString(0),
-            Body = reader.GetString(1),
-            Tags = SplitTags(reader.GetString(2)),
-            Version = reader.GetInt32(3),
-            UpdatedAt = DateTimeOffset.Parse(reader.GetString(4), CultureInfo.InvariantCulture),
+            Path = PagePath.Parse(reader.GetString(0)), // caixa original gravada, não a da consulta
+            Title = reader.GetString(1),
+            Body = reader.GetString(2),
+            Tags = SplitTags(reader.GetString(3)),
+            Version = reader.GetInt32(4),
+            UpdatedAt = DateTimeOffset.Parse(reader.GetString(5), CultureInfo.InvariantCulture),
         });
     }
 

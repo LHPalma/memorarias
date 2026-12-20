@@ -65,7 +65,7 @@ public sealed class SqliteDatabase : IDisposable
 
     private void RunWriter()
     {
-        SqliteConnection connection;
+        SqliteConnection? connection = null;
         try
         {
             connection = new SqliteConnection(_connectionString);
@@ -78,6 +78,7 @@ public sealed class SqliteDatabase : IDisposable
         }
         catch (Exception ex)
         {
+            connection?.Dispose();
             _ready.SetException(ex);
             return;
         }

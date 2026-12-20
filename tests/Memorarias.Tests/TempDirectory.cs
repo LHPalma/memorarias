@@ -10,15 +10,16 @@ public sealed class TempDirectory : IDisposable
 
     public void Dispose()
     {
+        Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools(); // solta handles de arquivos .sqlite
         try
         {
             foreach (var file in Directory.EnumerateFiles(Path, "*", SearchOption.AllDirectories))
                 File.SetAttributes(file, FileAttributes.Normal); // objetos do git são somente leitura
             Directory.Delete(Path, recursive: true);
         }
-        catch (IOException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            // limpeza best-effort
+            // limpeza best-effort: no Windows um antivírus ou indexador pode segurar o arquivo por instantes
         }
     }
 }

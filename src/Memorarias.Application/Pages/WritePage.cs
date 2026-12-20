@@ -38,6 +38,8 @@ public sealed class WritePage(IWikiStore wiki, IMemoryIndex index, TimeProvider 
         try
         {
             var current = await index.GetAsync(command.Scope, path, ct);
+            // "A.md" e "a.md" são o mesmo arquivo no Windows; mantemos uma única grafia nos dois sistemas.
+            if (current is not null) path = current.Path;
 
             var candidate = new Page
             {

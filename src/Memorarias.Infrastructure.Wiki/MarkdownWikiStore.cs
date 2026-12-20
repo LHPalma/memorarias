@@ -135,5 +135,10 @@ public sealed class MarkdownWikiStore : IWikiStore
         var ignore = Path.Combine(_root, ".gitignore");
         if (!File.Exists(ignore))
             File.WriteAllText(ignore, TempPrefix + "*\n");
+
+        // O conteúdo gravado já usa LF; impede que o autocrlf do Windows mude os arquivos ao commitar.
+        var attributes = Path.Combine(_root, ".gitattributes");
+        if (!File.Exists(attributes))
+            File.WriteAllText(attributes, "*.md text eol=lf\n");
     }
 }
