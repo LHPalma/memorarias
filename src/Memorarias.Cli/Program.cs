@@ -55,7 +55,7 @@ internal static class Commands
               consolidate [--dry-run] [--limit N]
                                            extrai decisões, armadilhas e procedimentos das sessões
                                            encerradas usando um LLM (--dry-run só mostra, não grava)
-              import-claude PASTA|ZIP [--map ARQUIVO] [--format notion] [--dry-run]
+              import-claude PASTA|ZIP [--map ARQUIVO] [--format notion] [--source RÓTULO] [--dry-run]
                                            importa o export de memórias do Claude (ou de Markdown do Notion); o mapa diz para onde cada
                                            grupo vai (sem --map só profile, preferences e topics, no perfil global)
               search "texto" [--cwd PASTA] busca no projeto da pasta e no perfil global
@@ -113,14 +113,15 @@ internal static class Commands
     public static async Task<int> ImportClaudeAsync(MemorariasPaths paths, Args options)
     {
         var source = options.Positional.Count > 0 ? options.Positional[0] : null;
-        if (source is null) { Console.Error.WriteLine("uso: memorarias import-claude PASTA|ZIP [--map ARQUIVO] [--format notion] [--dry-run]"); return 2; }
+        if (source is null) { Console.Error.WriteLine("uso: memorarias import-claude PASTA|ZIP [--map ARQUIVO] [--format notion] [--source RÓTULO] [--dry-run]"); return 2; }
 
         var map = options.Option("map") is { Length: > 0 } mapFile
             ? ImportMap.Parse(await File.ReadAllTextAsync(mapFile, Encoding.UTF8))
             : ImportMap.Default;
         var notion = string.Equals(options.Option("format"), "notion", StringComparison.OrdinalIgnoreCase);
         var (files, date, skipped) = notion ? NotionExport.Read(source) : ClaudeExport.Read(source);
-        var plan = ImportPlanner.Plan(files, map, date, notion ? NotionExport.SourceLabel : ImportPlanner.ClaudeSource);
+        var defaultLabel = notion ? NotionExport.SourceLabel : ImportPlanner.ClaudeSource;
+        var plan = ImportPlanner.Plan(files, map, date, ImportPlanner.CleanSourceLabel(options.Option("source"), defaultLabel));
         ImportPrinter.PrintPlan(plan, skipped, Console.Out);
 
         // Tudo ou nada: se algo ficou sem destino ou duas páginas colidem, nada é gravado.

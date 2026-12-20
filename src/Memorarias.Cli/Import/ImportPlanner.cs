@@ -21,6 +21,15 @@ public static partial class ImportPlanner
 
     public const string ClaudeSource = "export de memórias do Claude";
 
+    /// <summary>Rótulo da fonte no rodapé da página: uma linha curta, sem crases nem quebras, ou o padrão.</summary>
+    public static string CleanSourceLabel(string? label, string fallback)
+    {
+        if (string.IsNullOrWhiteSpace(label)) return fallback;
+        var cleaned = string.Join(' ', label.Replace('`', ' ').Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        if (cleaned.Length > 80) cleaned = cleaned[..80].TrimEnd();
+        return cleaned.Length == 0 ? fallback : cleaned;
+    }
+
     public static ImportPlan Plan(IReadOnlyList<ExportFile> files, ImportMap map, string? exportDate, string sourceLabel = ClaudeSource)
     {
         var items = new List<ImportItem>();
