@@ -7,6 +7,8 @@ public sealed record SearchQuery(string Text, Scope Scope, int Limit = 10);
 
 public sealed record SearchHit(Scope Scope, PagePath Path, string Title, string Snippet, double Score);
 
+public sealed record PageSummary(PagePath Path, string Title, DateTimeOffset UpdatedAt);
+
 public sealed record PageVersion(int Version, string ContentHash, DateTimeOffset CreatedAt);
 
 /// <summary>
@@ -23,6 +25,9 @@ public interface IMemoryIndex
 
     /// <summary>Busca full-text dentro de um único escopo. Ordenado do mais para o menos relevante.</summary>
     Task<IReadOnlyList<SearchHit>> SearchAsync(SearchQuery query, CancellationToken ct);
+
+    /// <summary>Lista páginas de um escopo cujo caminho começa com o prefixo (ex.: <c>profile/</c>), em ordem de caminho.</summary>
+    Task<IReadOnlyList<PageSummary>> ListAsync(Scope scope, string pathPrefix, int limit, CancellationToken ct);
 
     /// <summary>Esvazia o índice. Usado só pelo reindex.</summary>
     Task ResetAsync(CancellationToken ct);

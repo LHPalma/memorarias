@@ -80,6 +80,19 @@ public class PageDocumentTests
     }
 
     [Fact]
+    public void Titulo_com_acentos_e_dois_pontos_fica_legivel_no_arquivo()
+    {
+        var path = PagePath.Parse("sessions/s1.md");
+        var page = new Page { Scope = Project, Path = path, Title = "Sessão 2026-12-20 16:28 (ClaudeCode)", Body = "x", UpdatedAt = DateTimeOffset.UnixEpoch };
+
+        var text = PageDocument.Render(page);
+
+        Assert.Contains("Sessão", text);
+        Assert.DoesNotContain("\\u00", text);
+        Assert.Equal(page.Title, PageDocument.Parse(Project, path, text, DateTimeOffset.MinValue).Title);
+    }
+
+    [Fact]
     public void Arquivo_sem_frontmatter_continua_valido()
     {
         var path = PagePath.Parse("concepts/nota-do-obsidian.md");

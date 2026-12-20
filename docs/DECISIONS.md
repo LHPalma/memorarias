@@ -25,3 +25,30 @@ Registro curto do que foi decidido e por quê. Cada item pode ser revisto, mas c
    Arquivos sem frontmatter (editados à mão) continuam válidos.
 10. **Backup e portabilidade.** O repositório git da wiki é enviado a um remoto privado.
     No outro PC: clonar e rodar `Reindex`.
+
+## 2026-12-20 — Sessões, hooks e servidor
+
+11. **Hook nunca atrapalha o agente.** `memorarias hook` sempre termina com código 0, em poucos segundos.
+    Se o servidor estiver fora do ar (ou responder 429/5xx), o evento vai para um spool em disco
+    (máx. 500 arquivos, 7 dias, modo 0600, segredos removidos antes de gravar) e é entregue no próximo
+    `SessionStart` ou `SessionEnd`. Erros do cliente (400/401/413) não são reenviados.
+12. **Idempotência.** Cada evento tem uma chave (hash do evento e do corpo, ou o cabeçalho `Idempotency-Key`).
+    Reenvio vira `duplicate`; o spool não guarda o mesmo evento duas vezes.
+13. **Captura mínima.** Entram prompts, edições (`Edit`, `Write`, `MultiEdit`, `NotebookEdit`) e comandos `Bash`,
+    sempre sanitizados e curtos. `Read`, `Grep` e afins são ignorados (ruído e risco de vazar conteúdo de arquivos).
+    Caminhos de arquivo são gravados relativos à pasta do projeto.
+14. **Sessões e handoffs vivem no SQLite.** São estado operacional, não derivado da wiki. O que importa de uma
+    sessão encerrada já está em `sessions/<id>.md` (wiki + git). Perder o banco perde só handoffs ainda não
+    entregues e observações de sessões em andamento; o `Reindex` não mexe nessas tabelas.
+15. **Fim de sessão em duas etapas.** Primeiro grava a página (wiki, índice, git); depois, numa única transação,
+    marca a sessão como encerrada (só se ainda aberta) e grava o handoff. Repetir o `SessionEnd` converge sem
+    duplicar página nem handoff. Sessão sem prompt nem edição não gera página nem handoff.
+16. **Handoff é oferta, não ordem.** Entregue uma única vez, sempre rotulado como histórico a confirmar com o usuário.
+    Uma sessão retomada (mesmo `session_id`) não recebe o próprio handoff e, ao terminar de novo, atualiza página e handoff.
+17. **Servidor local e fechado.** Escuta só em 127.0.0.1; `/hook` exige `Authorization: Bearer` com token de arquivo
+    (modo 0600 no Linux); corpo máximo de 1 MB; no máximo 8 requisições simultâneas, o resto leva 429 (sem fila).
+18. **Escopo por pasta.** O marcador `.memorarias.toml` mais próximo vence; sem ele, a raiz do repositório git vira
+    projeto do workspace `default`; sem nada, `default/geral`. Marcador inválido é ignorado, nunca derruba o hook.
+19. **Distribuição.** A CLI é um `dotnet tool` (`memorarias`), igual em Windows e Linux. Native AOT fica para depois,
+    se o tempo de partida do .NET incomodar nos hooks.
+

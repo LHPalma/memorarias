@@ -13,6 +13,12 @@ public static class PageDocument
 {
     private const string Fence = "---";
 
+    // Acentos e símbolos ficam legíveis no arquivo (e no Obsidian) em vez de virarem \u00E3.
+    private static readonly JsonSerializerOptions ReadableJson = new()
+    {
+        Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+    };
+
     public static string Render(Page page)
     {
         var sb = new StringBuilder();
@@ -92,7 +98,7 @@ public static class PageDocument
         value.Length > 0 && value.All(c => char.IsLetterOrDigit(c) || c is ' ' or '-' or '_' or '.' or '/')
             && !value.StartsWith(' ') && !value.EndsWith(' ')
                 ? value
-                : JsonSerializer.Serialize(value);
+                : JsonSerializer.Serialize(value, ReadableJson);
 
     private static string Unquote(string value) =>
         value.StartsWith('"') && value.EndsWith('"') && value.Length >= 2

@@ -1,15 +1,13 @@
-<Project Sdk="Microsoft.NET.Sdk.Web">
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\Memorarias.Application\Memorarias.Application.csproj" />
     <ProjectReference Include="..\Memorarias.Infrastructure.Wiki\Memorarias.Infrastructure.Wiki.csproj" />
     <ProjectReference Include="..\Memorarias.Infrastructure.Sqlite\Memorarias.Infrastructure.Sqlite.csproj" />
   </ItemGroup>
-
-  <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
-    <Nullable>enable</Nullable>
-    <ImplicitUsings>enable</ImplicitUsings>
-  </PropertyGroup>
 
 </Project>

@@ -152,6 +152,30 @@ public sealed class SqliteMemoryIndex(SqliteDatabase database) : IMemoryIndex
         return Task.FromResult<IReadOnlyList<SearchHit>>(hits);
     }
 
+    public Task<IReadOnlyList<PageSummary>> ListAsync(Scope scope, string pathPrefix, int limit, CancellationToken ct)
+    {
+        using var connection = database.OpenReader();
+        using var command = connection.CreateCommand();
+        // substr em vez de LIKE: '_' em "_rules/" é curinga no LIKE.
+        command.CommandText = """
+            SELECT path, title, updated_at FROM pages
+            WHERE workspace = $w AND project = $p AND substr(path, 1, length($prefix)) = $prefix
+            ORDER BY path
+            LIMIT $limit
+            """;
+        command.Parameters.AddWithValue("$w", scope.Workspace);
+        command.Parameters.AddWithValue("$p", scope.Project);
+        command.Parameters.AddWithValue("$prefix", pathPrefix);
+        command.Parameters.AddWithValue("$limit", Math.Clamp(limit, 1, 200));
+
+        var pages = new List<PageSummary>();
+        using var reader = command.ExecuteReader();
+        while (reader.Read())
+            pages.Add(new PageSummary(PagePath.Parse(reader.GetString(0)), reader.GetString(1),
+                DateTimeOffset.Parse(reader.GetString(2), CultureInfo.InvariantCulture)));
+        return Task.FromResult<IReadOnlyList<PageSummary>>(pages);
+    }
+
     public Task ResetAsync(CancellationToken ct) =>
         database.WriteAsync((connection, transaction) =>
         {

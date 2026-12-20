@@ -1,6 +1,7 @@
 using Memorarias.Application.Indexing;
 using Memorarias.Application.Pages;
 using Memorarias.Application.Search;
+using Memorarias.Application.Sessions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 
@@ -14,6 +15,9 @@ public static class DependencyInjection
         services.AddSingleton<WritePage>();
         services.AddSingleton<SearchMemory>();
         services.AddSingleton<Reindex>();
+        services.AddSingleton<EndSession>();
+        services.AddSingleton<BuildSessionContext>();
+        services.AddSingleton<IngestHookEvent>();
         return services;
     }
 }

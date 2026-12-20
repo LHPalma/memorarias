@@ -1,0 +1,182 @@
+using System.Globalization;
+using Memorarias.Application.Abstractions;
+using Memorarias.Domain.Scopes;
+using Memorarias.Domain.Sessions;
+using Microsoft.Data.Sqlite;
+
+namespace Memorarias.Infrastructure.Sqlite;
+
+public sealed class SqliteSessionStore(SqliteDatabase database) : ISessionStore
+{
+    public Task<Session> EnsureSessionAsync(SessionId id, AgentKind agent, Scope scope, DateTimeOffset now, bool reopenIfEnded, CancellationToken ct) =>
+        database.WriteAsync((connection, transaction) =>
+        {
+            using (var insert = connection.CreateCommand())
+            {
+                insert.Transaction = transaction;
+                insert.CommandText = """
+                    INSERT INTO sessions (id, agent, workspace, project, started_at, last_activity_at)
+                    VALUES ($id, $agent, $w, $p, $now, $now)
+                    ON CONFLICT (id) DO UPDATE SET
+                        last_activity_at = excluded.last_activity_at,
+                        ended_at = CASE WHEN $reopen = 1 THEN NULL ELSE sessions.ended_at END
+                    """;
+                insert.Parameters.AddWithValue("$id", id.Value);
+                insert.Parameters.AddWithValue("$agent", agent.ToString());
+                insert.Parameters.AddWithValue("$w", scope.Workspace);
+                insert.Parameters.AddWithValue("$p", scope.Project);
+                insert.Parameters.AddWithValue("$now", Format(now));
+                insert.Parameters.AddWithValue("$reopen", reopenIfEnded ? 1 : 0);
+                insert.ExecuteNonQuery();
+            }
+            return ReadSession(connection, transaction, id)!;
+        }, ct);
+
+    public Task<Session?> GetSessionAsync(SessionId id, CancellationToken ct)
+    {
+        using var connection = database.OpenReader();
+        return Task.FromResult(ReadSession(connection, null, id));
+    }
+
+    public Task<bool> RecordObservationAsync(string idempotencyKey, Observation observation, CancellationToken ct) =>
+        database.WriteAsync((connection, transaction) =>
+        {
+            using var command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = """
+                INSERT INTO observations (session_id, kind, title, body, at, idempotency_key)
+                VALUES ($session, $kind, $title, $body, $at, $key)
+                ON CONFLICT (idempotency_key) DO NOTHING
+                """;
+            command.Parameters.AddWithValue("$session", observation.SessionId.Value);
+            command.Parameters.AddWithValue("$kind", observation.Kind.ToString());
+            command.Parameters.AddWithValue("$title", observation.Title);
+            command.Parameters.AddWithValue("$body", observation.Body);
+            command.Parameters.AddWithValue("$at", Format(observation.At));
+            command.Parameters.AddWithValue("$key", idempotencyKey);
+            var inserted = command.ExecuteNonQuery() == 1;
+
+            if (inserted)
+            {
+                using var touch = connection.CreateCommand();
+                touch.Transaction = transaction;
+                touch.CommandText = "UPDATE sessions SET last_activity_at = $at WHERE id = $session";
+                touch.Parameters.AddWithValue("$at", Format(observation.At));
+                touch.Parameters.AddWithValue("$session", observation.SessionId.Value);
+                touch.ExecuteNonQuery();
+            }
+            return inserted;
+        }, ct);
+
+    public Task<IReadOnlyList<Observation>> GetObservationsAsync(SessionId id, int limit, CancellationToken ct)
+    {
+        using var connection = database.OpenReader();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT kind, title, body, at FROM observations
+            WHERE session_id = $session ORDER BY id LIMIT $limit
+            """;
+        command.Parameters.AddWithValue("$session", id.Value);
+        command.Parameters.AddWithValue("$limit", Math.Clamp(limit, 1, 10_000));
+
+        var result = new List<Observation>();
+        using var reader = command.ExecuteReader();
+        while (reader.Read())
+            result.Add(new Observation(id, Enum.Parse<ObservationKind>(reader.GetString(0)), reader.GetString(1),
+                reader.GetString(2), Parse(reader.GetString(3))));
+        return Task.FromResult<IReadOnlyList<Observation>>(result);
+    }
+
+    public Task<bool> CompleteSessionAsync(SessionId id, DateTimeOffset at, string handoffSummary, CancellationToken ct) =>
+        database.WriteAsync((connection, transaction) =>
+        {
+            // CAS: só quem encontra a sessão aberta consegue encerrar; as demais chamadas viram no-op.
+            using var end = connection.CreateCommand();
+            end.Transaction = transaction;
+            end.CommandText = "UPDATE sessions SET ended_at = $at WHERE id = $id AND ended_at IS NULL RETURNING workspace, project";
+            end.Parameters.AddWithValue("$at", Format(at));
+            end.Parameters.AddWithValue("$id", id.Value);
+
+            string workspace, project;
+            using (var reader = end.ExecuteReader())
+            {
+                if (!reader.Read()) return false;
+                workspace = reader.GetString(0);
+                project = reader.GetString(1);
+            }
+
+            if (handoffSummary.Length > 0)
+            {
+                using var handoff = connection.CreateCommand();
+                handoff.Transaction = transaction;
+                handoff.CommandText = """
+                    INSERT INTO handoffs (session_id, workspace, project, summary, created_at)
+                    VALUES ($id, $w, $p, $summary, $at)
+                    ON CONFLICT (session_id) DO UPDATE SET
+                        summary = excluded.summary, created_at = excluded.created_at, consumed_at = NULL
+                    """;
+                handoff.Parameters.AddWithValue("$id", id.Value);
+                handoff.Parameters.AddWithValue("$w", workspace);
+                handoff.Parameters.AddWithValue("$p", project);
+                handoff.Parameters.AddWithValue("$summary", handoffSummary);
+                handoff.Parameters.AddWithValue("$at", Format(at));
+                handoff.ExecuteNonQuery();
+            }
+            return true;
+        }, ct);
+
+    public Task<Handoff?> GetOpenHandoffAsync(Scope scope, SessionId? excluding, CancellationToken ct)
+    {
+        using var connection = database.OpenReader();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT id, session_id, summary, created_at FROM handoffs
+            WHERE workspace = $w AND project = $p AND consumed_at IS NULL
+              AND ($excluding IS NULL OR session_id <> $excluding)
+            ORDER BY created_at DESC, id DESC LIMIT 1
+            """;
+        command.Parameters.AddWithValue("$w", scope.Workspace);
+        command.Parameters.AddWithValue("$p", scope.Project);
+        command.Parameters.AddWithValue("$excluding", excluding is { } e ? e.Value : DBNull.Value);
+
+        using var reader = command.ExecuteReader();
+        return Task.FromResult<Handoff?>(!reader.Read()
+            ? null
+            : new Handoff(reader.GetInt64(0), SessionId.Parse(reader.GetString(1)), scope, reader.GetString(2), Parse(reader.GetString(3)), null));
+    }
+
+    public Task MarkHandoffConsumedAsync(long handoffId, DateTimeOffset at, CancellationToken ct) =>
+        database.WriteAsync((connection, transaction) =>
+        {
+            using var command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = "UPDATE handoffs SET consumed_at = $at WHERE id = $id AND consumed_at IS NULL";
+            command.Parameters.AddWithValue("$at", Format(at));
+            command.Parameters.AddWithValue("$id", handoffId);
+            command.ExecuteNonQuery();
+            return 0;
+        }, ct);
+
+    private static Session? ReadSession(SqliteConnection connection, SqliteTransaction? transaction, SessionId id)
+    {
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "SELECT agent, workspace, project, started_at, last_activity_at, ended_at FROM sessions WHERE id = $id";
+        command.Parameters.AddWithValue("$id", id.Value);
+        using var reader = command.ExecuteReader();
+        if (!reader.Read()) return null;
+
+        return new Session(
+            id,
+            Enum.Parse<AgentKind>(reader.GetString(0)),
+            Scope.FromDirectories(reader.GetString(1), reader.GetString(2)),
+            Parse(reader.GetString(3)),
+            Parse(reader.GetString(4)),
+            reader.IsDBNull(5) ? null : Parse(reader.GetString(5)));
+    }
+
+    private static string Format(DateTimeOffset value) => value.UtcDateTime.ToString("O", CultureInfo.InvariantCulture);
+
+    private static DateTimeOffset Parse(string value) =>
+        DateTimeOffset.Parse(value, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal);
+}

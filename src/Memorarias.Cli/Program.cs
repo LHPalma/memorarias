@@ -1,1 +1,146 @@
-﻿Console.WriteLine("Hello, World!");
+using System.Text;
+using Memorarias.Application.Abstractions;
+using Memorarias.Application.Indexing;
+using Memorarias.Application.Search;
+using Memorarias.Cli;
+using Memorarias.Domain.Scopes;
+using Memorarias.Server;
+using Microsoft.Extensions.DependencyInjection;
+
+var utf8 = new UTF8Encoding(false);
+Console.OutputEncoding = utf8;
+Console.InputEncoding = utf8;
+
+var command = args.FirstOrDefault()?.ToLowerInvariant();
+var options = new Args(args.Skip(1));
+var paths = MemorariasPaths.Resolve();
+
+try
+{
+    return command switch
+    {
+        "serve" => await Commands.ServeAsync(paths, options),
+        "hook" => await Commands.HookAsync(paths, options),
+        "init" => Commands.Init(paths),
+        "reindex" => await Commands.ReindexAsync(paths),
+        "search" => await Commands.SearchAsync(paths, options),
+        _ => Commands.Help(),
+    };
+}
+catch (Exception ex) when (command != "hook")
+{
+    Console.Error.WriteLine($"erro: {ex.Message}");
+    return 1;
+}
+
+internal static class Commands
+{
+    public static int Help()
+    {
+        Console.WriteLine("""
+            memorarias — memória de longo prazo para agentes de código
+
+              init                         cria a pasta de dados e o token, e mostra a configuração dos hooks
+              serve [--port N]             inicia o servidor local (127.0.0.1)
+              hook --event E [--agent A]   usado pelos hooks do agente (lê o JSON do stdin)
+              search "texto" [--cwd PASTA] busca no projeto da pasta e no perfil global
+              reindex                      reconstrói o índice SQLite a partir da wiki
+
+            Dados em ~/.memorarias (ou MEMORARIAS_HOME). Porta padrão 47474 (ou MEMORARIAS_PORT).
+            """);
+        return 0;
+    }
+
+    public static async Task<int> ServeAsync(MemorariasPaths paths, Args options)
+    {
+        var port = int.TryParse(options.Option("port"), out var p) && p is > 0 and < 65536 ? p : MemorariasPaths.ResolvePort();
+        await using var app = ServerHost.Build(paths, port);
+        Console.WriteLine($"memorarias ouvindo em http://127.0.0.1:{port} (dados em {paths.Home})");
+        await app.RunAsync();
+        return 0;
+    }
+
+    public static async Task<int> HookAsync(MemorariasPaths paths, Args options)
+    {
+        // Um hook nunca pode falhar nem demorar: qualquer problema vira saída vazia e código 0.
+        try
+        {
+            var eventName = options.Option("event") ?? string.Empty;
+            var agent = options.Option("agent") ?? "claude-code";
+
+            using var read = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+            string stdin;
+            using (var reader = new StreamReader(Console.OpenStandardInput(), new UTF8Encoding(false)))
+                stdin = await reader.ReadToEndAsync(read.Token);
+            if (stdin.Length > HookEndpoints.MaxBodyBytes) return 0;
+
+            using var http = new HttpClient { BaseAddress = new Uri($"http://127.0.0.1:{MemorariasPaths.ResolvePort()}") };
+            var output = await new HookRelay(paths, http).RunAsync(eventName, agent, stdin);
+            if (output is not null) Console.Out.Write(output);
+        }
+        catch (Exception)
+        {
+            // silêncio de propósito
+        }
+        return 0;
+    }
+
+    public static int Init(MemorariasPaths paths)
+    {
+        paths.EnsureDirectories();
+        AuthToken.LoadOrCreate(paths.AuthTokenFile);
+        Console.WriteLine($"Pronto: {paths.Home}");
+        Console.WriteLine();
+        Console.WriteLine("Coloque isto em ~/.claude/settings.json (junte com o que já existir em \"hooks\"):");
+        Console.WriteLine();
+        Console.WriteLine(ClaudeSettings.Snippet);
+        Console.WriteLine();
+        Console.WriteLine("Depois inicie o servidor com `memorarias serve`. Para separar projetos, crie um .memorarias.toml na raiz:");
+        Console.WriteLine("  workspace = \"forte\"\n  project = \"firc\"");
+        return 0;
+    }
+
+    public static async Task<int> ReindexAsync(MemorariasPaths paths)
+    {
+        await using var services = new ServiceCollection().AddMemorarias(paths).BuildServiceProvider();
+        var result = await services.GetRequiredService<Reindex>().ExecuteAsync();
+        Console.WriteLine($"{result.Pages} páginas indexadas, {result.Skipped} ignoradas.");
+        return 0;
+    }
+
+    public static async Task<int> SearchAsync(MemorariasPaths paths, Args options)
+    {
+        var text = string.Join(' ', options.Positional);
+        if (text.Length == 0) { Console.Error.WriteLine("uso: memorarias search \"texto\" [--cwd PASTA]"); return 2; }
+
+        await using var services = new ServiceCollection().AddMemorarias(paths).BuildServiceProvider();
+        var scope = services.GetRequiredService<IScopeResolver>().Resolve(options.Option("cwd") ?? Directory.GetCurrentDirectory());
+        var result = await services.GetRequiredService<SearchMemory>().ExecuteAsync(text, scope);
+
+        Print($"Projeto {scope}", result.ProjectHits);
+        Print("Perfil global", result.GlobalHits);
+        return 0;
+
+        static void Print(string title, IReadOnlyList<SearchHit> hits)
+        {
+            Console.WriteLine($"{title}: {hits.Count} resultado(s)");
+            foreach (var hit in hits) Console.WriteLine($"  {hit.Path}  {hit.Title}\n    {hit.Snippet.ReplaceLineEndings(" ")}");
+        }
+    }
+}
+
+internal static class ClaudeSettings
+{
+    public const string Snippet = """
+        {
+          "hooks": {
+            "SessionStart":    [{ "hooks": [{ "type": "command", "command": "memorarias hook --event SessionStart",    "timeout": 5 }] }],
+            "UserPromptSubmit":[{ "hooks": [{ "type": "command", "command": "memorarias hook --event UserPromptSubmit","timeout": 5 }] }],
+            "PostToolUse":     [{ "matcher": "Edit|Write|MultiEdit|NotebookEdit|Bash",
+                                  "hooks": [{ "type": "command", "command": "memorarias hook --event PostToolUse",     "timeout": 5 }] }],
+            "Stop":            [{ "hooks": [{ "type": "command", "command": "memorarias hook --event Stop",             "timeout": 5 }] }],
+            "SessionEnd":      [{ "hooks": [{ "type": "command", "command": "memorarias hook --event SessionEnd",       "timeout": 10 }] }]
+          }
+        }
+        """;
+}

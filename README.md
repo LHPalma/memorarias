@@ -21,8 +21,8 @@ src/
   Memorarias.Application            casos de uso + portas (IWikiStore, IMemoryIndex)
   Memorarias.Infrastructure.Wiki    markdown em disco, escrita atômica, git (LibGit2Sharp)
   Memorarias.Infrastructure.Sqlite  índice, writer único, FTS5
-  Memorarias.Server                 API de hooks e servidor MCP (a implementar)
-  Memorarias.Cli                    comando `memorarias` e composition root (a implementar)
+  Memorarias.Server                 servidor local (ASP.NET) com /hook, composition root e autenticação
+  Memorarias.Cli                    comando `memorarias` (dotnet tool): serve, hook, init, search, reindex
 tests/Memorarias.Tests
 docs/DECISIONS.md
 ```
@@ -31,8 +31,39 @@ Dependências apontam para dentro: Server/Cli → Infrastructure → Application
 
 ## Status
 
-Pronto e testado: Domain, portas, `WritePage`, `SearchMemory`, `Reindex`, wiki com git, índice SQLite.
-Próximos passos: sessões e handoff, endpoint de hooks, servidor MCP, consolidação com LLM, sincronização (Obsidian, Drive, Notion).
+Pronto e testado (Windows e Linux no CI):
+- Wiki em markdown com git, índice SQLite com busca FTS5, `Reindex`.
+- Duas camadas de memória (perfil global e workspace/projeto) com `.memorarias.toml`.
+- Sessões: captura por hooks do Claude Code, resumo da sessão na wiki e handoff para a próxima sessão.
+- Servidor local autenticado (`/hook`, `/hook/batch`) e CLI com spool offline.
+
+Próximos passos: servidor MCP (busca e escrita de notas pelo agente), consolidação com LLM,
+sincronização (Obsidian, Drive, Notion) e outros agentes além do Claude Code.
+
+## Como usar
+
+```bash
+dotnet pack src/Memorarias.Cli -c Release -o ./nupkg
+dotnet tool install -g --add-source ./nupkg Memorarias.Cli
+
+memorarias init      # cria ~/.memorarias, o token e mostra o bloco de hooks para ~/.claude/settings.json
+memorarias serve     # servidor em 127.0.0.1:47474 (deixe rodando)
+```
+
+Cole o bloco de hooks que o `init` mostra em `~/.claude/settings.json` (Windows: `%USERPROFILE%\.claude\settings.json`).
+Para separar projetos, crie um `.memorarias.toml` na raiz do repositório:
+
+```toml
+workspace = "forte"
+project = "firc"
+```
+
+Sem o arquivo, o projeto é a raiz do repositório git, dentro do workspace `default`.
+
+Outros comandos: `memorarias search "texto"` e `memorarias reindex`.
+Se o servidor estiver fora do ar, os hooks guardam os eventos num spool local (sem segredos) e entregam depois.
+
+Variáveis: `MEMORARIAS_HOME` (pasta de dados) e `MEMORARIAS_PORT`.
 
 ## Desenvolvimento
 

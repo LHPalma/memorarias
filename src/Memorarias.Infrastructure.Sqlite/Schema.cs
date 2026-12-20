@@ -49,5 +49,39 @@ internal static class Schema
             INSERT INTO pages_fts(rowid, title, body, tags) VALUES (new.id, new.title, new.body, new.tags);
         END;
         """,
+        // v2: sessões, observações (com chave de idempotência) e handoffs
+        """
+        CREATE TABLE sessions (
+            id               TEXT PRIMARY KEY,
+            agent            TEXT NOT NULL,
+            workspace        TEXT NOT NULL,
+            project          TEXT NOT NULL,
+            started_at       TEXT NOT NULL,
+            last_activity_at TEXT NOT NULL,
+            ended_at         TEXT
+        );
+
+        CREATE TABLE observations (
+            id              INTEGER PRIMARY KEY,
+            session_id      TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+            kind            TEXT NOT NULL,
+            title           TEXT NOT NULL,
+            body            TEXT NOT NULL,
+            at              TEXT NOT NULL,
+            idempotency_key TEXT NOT NULL UNIQUE
+        );
+        CREATE INDEX ix_observations_session ON observations (session_id, id);
+
+        CREATE TABLE handoffs (
+            id          INTEGER PRIMARY KEY,
+            session_id  TEXT NOT NULL UNIQUE REFERENCES sessions(id) ON DELETE CASCADE,
+            workspace   TEXT NOT NULL,
+            project     TEXT NOT NULL,
+            summary     TEXT NOT NULL,
+            created_at  TEXT NOT NULL,
+            consumed_at TEXT
+        );
+        CREATE INDEX ix_handoffs_open ON handoffs (workspace, project, consumed_at, created_at);
+        """,
     ];
 }
