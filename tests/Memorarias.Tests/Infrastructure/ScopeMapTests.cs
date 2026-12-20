@@ -5,32 +5,32 @@ namespace Memorarias.Tests.Infrastructure;
 public class ScopeMapTests
 {
     private const string Text = """
-        # pastas do Luiz
-        C:\Users\luizp\Documents\GitHub\financarias => pessoal/projetos/financarias
-        C:\Users\luizp\Documents\Trabalhando\financarias => pessoal/financarias
-        C:\Users\luizp\Documents\GitHub\financarias-mobile => pessoal/projetos/financarias-mobile
-        C:\Users\luizp\Documents\GitHub\financarias\docs => pessoal/areas/docs-financarias
-        C:\Users\luizp\Documents\GitHub\IcrHub => forte/icrhub
+        # pastas da Ana (exemplo fictício)
+        C:\Users\ana\Documents\GitHub\loja => pessoal/projetos/loja
+        C:\Users\ana\Documents\Projetos\loja => pessoal/loja
+        C:\Users\ana\Documents\GitHub\loja-mobile => pessoal/projetos/loja-mobile
+        C:\Users\ana\Documents\GitHub\loja\docs => pessoal/areas/docs-loja
+        C:\Users\ana\Documents\GitHub\painel => forte/painel
         """;
 
     private static readonly ScopeMap Map = ScopeMap.Parse(Text);
 
     [Theory]
-    [InlineData(@"C:\Users\luizp\Documents\GitHub\financarias", "pessoal/projetos/financarias")]
-    [InlineData(@"C:\Users\luizp\Documents\GitHub\financarias\src\Api", "pessoal/projetos/financarias")]
-    [InlineData(@"C:\Users\luizp\Documents\GitHub\financarias\.claude\worktrees\x", "pessoal/projetos/financarias")]
-    [InlineData(@"c:\users\LUIZP\documents\github\FINANCARIAS", "pessoal/projetos/financarias")]
-    [InlineData("C:/Users/luizp/Documents/Trabalhando/financarias", "pessoal/projetos/financarias")]
-    [InlineData(@"C:\Users\luizp\Documents\GitHub\financarias-mobile\app", "pessoal/projetos/financarias-mobile")]
-    [InlineData(@"C:\Users\luizp\Documents\GitHub\financarias\docs\srs", "pessoal/areas/docs-financarias")]
-    [InlineData(@"C:\Users\luizp\Documents\GitHub\IcrHub", "forte/projetos/icrhub")]
+    [InlineData(@"C:\Users\ana\Documents\GitHub\loja", "pessoal/projetos/loja")]
+    [InlineData(@"C:\Users\ana\Documents\GitHub\loja\src\Api", "pessoal/projetos/loja")]
+    [InlineData(@"C:\Users\ana\Documents\GitHub\loja\.claude\worktrees\x", "pessoal/projetos/loja")]
+    [InlineData(@"c:\users\ANA\documents\github\LOJA", "pessoal/projetos/loja")]
+    [InlineData("C:/Users/ana/Documents/Projetos/loja", "pessoal/projetos/loja")]
+    [InlineData(@"C:\Users\ana\Documents\GitHub\loja-mobile\app", "pessoal/projetos/loja-mobile")]
+    [InlineData(@"C:\Users\ana\Documents\GitHub\loja\docs\srs", "pessoal/areas/docs-loja")]
+    [InlineData(@"C:\Users\ana\Documents\GitHub\painel", "forte/projetos/painel")]
     public void Acha_o_escopo_pela_pasta_mais_especifica_por_pedacos_inteiros(string cwd, string expected) =>
         Assert.Equal(expected, Map.Match(cwd)!.RelativeRoot);
 
     [Theory]
-    [InlineData(@"C:\Users\luizp")]
-    [InlineData(@"C:\Users\luizp\Documents\GitHub\financarias2")]
-    [InlineData(@"C:\Users\luizp\Documents\GitHub")]
+    [InlineData(@"C:\Users\ana")]
+    [InlineData(@"C:\Users\ana\Documents\GitHub\loja2")]
+    [InlineData(@"C:\Users\ana\Documents\GitHub")]
     [InlineData("")]
     [InlineData(null)]
     public void Pasta_fora_do_mapa_nao_casa(string? cwd) => Assert.Null(Map.Match(cwd));
