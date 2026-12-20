@@ -96,7 +96,8 @@ memorarias import-claude claude-memory-AAAA-MM-DD.zip --map mapa.txt            
 
 O mapa tem uma regra por linha, `prefixo => destino`, onde o prefixo é um caminho do export (`topics`, `areas/firc-crm.md`,
 `projects/FIRC CRM`) e o destino é `global`, `workspace/projeto` ou `ignorar`. Sem `--map`, só `profile.md`, `preferences.md`
-e `topics/` são importados (para o perfil global). Se algum arquivo ficar sem destino, nada é gravado. É seguro rodar de novo.
+e `topics/` são importados (para o perfil global). Se algum arquivo ficar sem destino, nada é gravado. É seguro rodar de novo. O destino pode levar uma seção (`forte/firc#decisions`) e `ignorar` deixa um arquivo de fora.
+Para um export de Markdown do Notion use `--format notion` (tira o hash dos nomes, usa o `#` como título e ignora os `.csv`).
 
 ### Autenticação do LLM
 

@@ -86,3 +86,8 @@ Registro curto do que foi decidido e por quê. Cada item pode ser revisto, mas c
     sem destino ou com colisão, nada é gravado. Páginas de projeto vão para `concepts/`, `decisions/` ou `_rules/` conforme o
     nome (assim entram na lista de títulos do contexto da sessão); o perfil e os tópicos viram `profile/`. Rodar de novo não
     altera nada. Cada página termina com a fonte (`> Fonte: export ... arquivo`) e ganha a tag `importado-claude`.
+
+30. **Import do Notion e de memórias do Claude Code.** O mesmo `import-claude` lê também o export de Markdown do Notion
+    (`--format notion`): remove o hash de 32 caracteres dos nomes, usa o primeiro `#` como título, ignora as tabelas `.csv`
+    e remove as pastas que todo arquivo tem em comum. O mapa ganhou `#seção` no destino (`forte/firc#decisions`) e as memórias
+    do Claude Code com `type: feedback` vão para `_rules/`. Nomes de página perdem acentos e emoji (`historia-da-europa-...`).

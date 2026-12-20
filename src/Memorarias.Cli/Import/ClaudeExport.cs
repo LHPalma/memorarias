@@ -5,7 +5,7 @@ using System.Text.RegularExpressions;
 namespace Memorarias.Cli.Import;
 
 /// <summary>Um arquivo do export de memórias do Claude (frontmatter simples + marcadores).</summary>
-public sealed record ExportFile(string RelativePath, string Name, string? Description, IReadOnlyList<string> Aliases, string Body, string? Type = null);
+public sealed record ExportFile(string RelativePath, string Name, string? Description, IReadOnlyList<string> Aliases, string Body, string? Type = null, string? Title = null);
 
 /// <summary>Lê o export de memórias do Claude: uma pasta (ou .zip) com profile.md, preferences.md, areas/, topics/ e projects/.</summary>
 public static partial class ClaudeExport
@@ -111,7 +111,7 @@ public static partial class ClaudeExport
 
     private static bool IsExportFolder(string name) => name is "areas" or "topics" or "projects";
 
-    private static void ExtractZip(string zipPath, string destination)
+    public static void ExtractZip(string zipPath, string destination)
     {
         using var archive = ZipFile.OpenRead(zipPath);
         if (archive.Entries.Count > MaxFiles) throw new MemoryApiException("O zip tem arquivos demais para ser um export de memórias.");

@@ -15,10 +15,13 @@ public static partial class ImportPlanner
 {
     public const string ImportTag = "importado-claude";
     private const int MaxTitleLength = 90;
+    private const int MaxSlugLength = 100;
 
     private static readonly string[] RuleNames = ["preferences", "ways-of-working", "conventions", "notion-conventions", "conventions-and-workflow"];
 
-    public static ImportPlan Plan(IReadOnlyList<ExportFile> files, ImportMap map, string? exportDate)
+    public const string ClaudeSource = "export de memórias do Claude";
+
+    public static ImportPlan Plan(IReadOnlyList<ExportFile> files, ImportMap map, string? exportDate, string sourceLabel = ClaudeSource)
     {
         var items = new List<ImportItem>();
         var unmapped = new List<string>();
@@ -32,7 +35,7 @@ public static partial class ImportPlanner
             if (target is null) { unmapped.Add(file.RelativePath); continue; }
             if (target.Ignore) { ignored.Add(file.RelativePath); continue; }
 
-            var item = Build(file, target, exportDate);
+            var item = Build(file, target, exportDate, sourceLabel);
             if (taken.TryGetValue(item.Destination, out var other))
             {
                 conflicts.Add($"{file.RelativePath} e {other} caem no mesmo lugar ({item.Destination})");
@@ -46,7 +49,7 @@ public static partial class ImportPlanner
         return new ImportPlan(items, unmapped, conflicts, ignored);
     }
 
-    private static ImportItem Build(ExportFile file, ImportTarget target, string? exportDate)
+    private static ImportItem Build(ExportFile file, ImportTarget target, string? exportDate, string sourceLabel)
     {
         var slug = Slug(file.Name);
         var root = file.RelativePath.IndexOf('/') < 0;
@@ -64,9 +67,10 @@ public static partial class ImportPlanner
         else
         {
             // "feedback" é como o Claude Code marca as instruções do usuário sobre o jeito de trabalhar.
-            var section = RuleNames.Contains(slug) || file.Type == "feedback" ? "_rules"
-                : slug.StartsWith("decisions", StringComparison.Ordinal) ? "decisions"
-                : "concepts";
+            var section = target.Section
+                ?? (RuleNames.Contains(slug) || file.Type == "feedback" ? "_rules"
+                    : slug.StartsWith("decisions", StringComparison.Ordinal) ? "decisions"
+                    : "concepts");
             path = $"{section}/{slug}.md";
         }
 
@@ -75,7 +79,7 @@ public static partial class ImportPlanner
         if (file.Description is { Length: > 0 } d && !d.Equals(title, StringComparison.Ordinal)) body.Append('_').Append(d).Append("_\n\n");
         if (file.Aliases.Count > 0) body.Append("Também chamado de: ").AppendJoin(", ", file.Aliases).Append("\n\n");
         body.Append(file.Body.Length > 0 ? file.Body : "(sem conteúdo)");
-        body.Append("\n\n> Fonte: export de memórias do Claude").Append(exportDate is null ? "" : $" ({exportDate})").Append($", `{file.RelativePath}`");
+        body.Append($"\n\n> Fonte: {sourceLabel}").Append(exportDate is null ? "" : $" ({exportDate})").Append($", `{file.RelativePath}`");
 
         return new ImportItem(target.Workspace, target.Project, path, title, body.ToString(), [ImportTag, kind], file.RelativePath);
     }
@@ -83,6 +87,8 @@ public static partial class ImportPlanner
     /// <summary>Título curto: a descrição até o primeiro " — " (ou cortada em palavra); sem descrição, o nome do arquivo.</summary>
     public static string TitleOf(ExportFile file)
     {
+        if (file.Title is { Length: > 0 } explicitTitle) return explicitTitle.Length <= 200 ? explicitTitle.Trim() : explicitTitle[..200].Trim();
+
         var text = file.Description ?? Humanize(file.Name);
         var dash = text.IndexOf(" — ", StringComparison.Ordinal);
         if (dash > 8) text = text[..dash];
@@ -103,7 +109,11 @@ public static partial class ImportPlanner
 
     internal static string Slug(string name)
     {
-        var slug = NotSlug().Replace(name.Trim().ToLowerInvariant(), "-").Trim('-', '.');
+        // "História" vira "historia", não "hist-ria": tira os acentos antes de trocar o resto por hífen.
+        var folded = new string(name.Trim().ToLowerInvariant().Normalize(NormalizationForm.FormD)
+            .Where(c => System.Globalization.CharUnicodeInfo.GetUnicodeCategory(c) != System.Globalization.UnicodeCategory.NonSpacingMark).ToArray());
+        var slug = NotSlug().Replace(folded, "-").Trim('-', '.');
+        if (slug.Length > MaxSlugLength) slug = slug[..MaxSlugLength].TrimEnd('-', '.');
         return slug.Length == 0 ? "pagina" : slug;
     }
 
