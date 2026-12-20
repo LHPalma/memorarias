@@ -37,7 +37,7 @@ public static partial class SourceFooter
             .Distinct(StringComparer.Ordinal).TakeLast(MaxSources).ToList();
         if (all.Count == 0) return clean;
 
-        var sb = new StringBuilder(clean).AppendLine().AppendLine();
+        var sb = new StringBuilder(clean).Append("\n\n"); // \n fixo: o texto das páginas é sempre LF
         sb.Append(Marker).Append(' ').Append(string.Join(", ", all.Select(id => $"sessions/{id}.md")));
         return sb.ToString();
     }
