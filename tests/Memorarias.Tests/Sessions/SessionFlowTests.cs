@@ -162,6 +162,48 @@ public class SessionFlowTests : IDisposable
     }
 
     [Fact]
+    public async Task Perfil_dentro_do_limite_nao_tem_aviso_de_corte()
+    {
+        for (var i = 1; i <= 5; i++)
+            await _h.WritePage.ExecuteAsync(new(Scope.Global, $"profile/p{i:00}.md", $"Perfil {i:00}", "Corpo."));
+
+        var result = await _h.Ingest.ExecuteAsync(_h.Event("SessionStart", "s1", _cwd));
+
+        Assert.Contains("Perfil 05", result.AdditionalContext);
+        Assert.DoesNotContain("fora desta lista", result.AdditionalContext);
+    }
+
+    [Fact]
+    public async Task Perfil_acima_do_limite_de_linhas_diz_quantas_paginas_ficaram_de_fora()
+    {
+        const int total = BuildSessionContext.MaxLines + 10;
+        for (var i = 1; i <= total; i++)
+            await _h.WritePage.ExecuteAsync(new(Scope.Global, $"profile/p{i:00}.md", $"Perfil {i:00}", "Corpo."));
+
+        var result = await _h.Ingest.ExecuteAsync(_h.Event("SessionStart", "s1", _cwd));
+
+        Assert.Contains($"Perfil {BuildSessionContext.MaxLines:00}", result.AdditionalContext);
+        Assert.DoesNotContain($"Perfil {BuildSessionContext.MaxLines + 1:00}", result.AdditionalContext);
+        Assert.Contains("e mais 10 páginas do perfil global fora desta lista", result.AdditionalContext);
+        Assert.Contains("use a busca da memória", result.AdditionalContext);
+    }
+
+    [Fact]
+    public async Task Perfil_que_estoura_o_orcamento_de_caracteres_conta_as_omitidas_pelo_que_realmente_apareceu()
+    {
+        const int total = BuildSessionContext.MaxLines;
+        var longTitle = new string('x', 85);
+        for (var i = 1; i <= total; i++)
+            await _h.WritePage.ExecuteAsync(new(Scope.Global, $"profile/p{i:00}.md", $"{i:00} {longTitle}", "Corpo."));
+
+        var context = (await _h.Ingest.ExecuteAsync(_h.Event("SessionStart", "s1", _cwd))).AdditionalContext!;
+
+        var shown = context.Split('\n').Count(l => l.StartsWith("- ", StringComparison.Ordinal) && l.Contains("escopo global"));
+        Assert.InRange(shown, 1, total - 1);
+        Assert.Contains($"e mais {total - shown} páginas do perfil global fora desta lista", context);
+    }
+
+    [Fact]
     public async Task Sem_nada_para_contar_o_contexto_e_nulo()
     {
         var result = await _h.Ingest.ExecuteAsync(_h.Event("SessionStart", "s1", _cwd));

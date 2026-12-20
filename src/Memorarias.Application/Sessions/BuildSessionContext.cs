@@ -13,7 +13,10 @@ public sealed class BuildSessionContext(IMemoryIndex index, ISessionStore sessio
 {
     public const int MaxProfileChars = 3_000;
     public const int MaxTotalChars = 6_000;
-    private const int MaxLines = 15;
+    public const int MaxLines = 30;
+
+    // Teto do índice por consulta. Buscamos tudo o que ele entrega para poder dizer quantas páginas ficaram de fora.
+    private const int ListFetch = 200;
 
     private static readonly string[] ProjectSections = ["_rules/", "decisions/", "gotchas/", "procedures/", "concepts/"];
 
@@ -21,12 +24,13 @@ public sealed class BuildSessionContext(IMemoryIndex index, ISessionStore sessio
     {
         var sb = new StringBuilder();
 
-        var profile = await index.ListAsync(Scope.Global, "profile/", MaxLines, ct);
+        var profile = await index.ListAsync(Scope.Global, "profile/", ListFetch, ct);
         if (profile.Count > 0)
         {
             sb.AppendLine("## Suas escolhas habituais (perfil global)");
             sb.AppendLine("Use como padrão quando o pedido e as regras do repositório não disserem o contrário, e avise qual padrão aplicou.");
-            AppendBounded(sb, profile.Select(p => $"- {p.Title} (`{p.Path}`, escopo global)"), MaxProfileChars);
+            AppendBounded(sb, profile.Select(p => $"- {p.Title} (`{p.Path}`, escopo global)").ToList(),
+                MaxLines, MaxProfileChars, "do perfil global", atLeast: profile.Count >= ListFetch);
             sb.AppendLine();
         }
 
@@ -52,7 +56,7 @@ public sealed class BuildSessionContext(IMemoryIndex index, ISessionStore sessio
             {
                 sb.AppendLine($"## Memória do projeto `{scope}`");
                 sb.AppendLine("Páginas disponíveis; use a busca da memória para ler o conteúdo.");
-                AppendBounded(sb, lines.Take(MaxLines), MaxTotalChars);
+                AppendBounded(sb, lines, MaxLines, MaxTotalChars, "deste projeto");
             }
         }
 
@@ -61,14 +65,26 @@ public sealed class BuildSessionContext(IMemoryIndex index, ISessionStore sessio
         return text.Length <= MaxTotalChars ? text : text[..MaxTotalChars].TrimEnd() + "\n[truncado]";
     }
 
-    private static void AppendBounded(StringBuilder sb, IEnumerable<string> lines, int budget)
+    /// <summary>
+    /// Acrescenta as linhas que cabem em <paramref name="maxLines"/> e <paramref name="budget"/> caracteres. Se alguma
+    /// ficar de fora, diz quantas, para o agente saber que há mais e buscar, em vez de cortar em silêncio.
+    /// </summary>
+    private static void AppendBounded(StringBuilder sb, IReadOnlyList<string> lines, int maxLines, int budget,
+        string whose, bool atLeast = false)
     {
         var used = 0;
+        var shown = 0;
         foreach (var line in lines)
         {
-            if (used + line.Length > budget) break;
+            if (shown >= maxLines || used + line.Length > budget) break;
             sb.AppendLine(line);
             used += line.Length + 1;
+            shown++;
         }
+
+        var omitted = lines.Count - shown;
+        if (omitted <= 0) return;
+        var count = atLeast ? $"pelo menos {omitted}" : omitted.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        sb.AppendLine($"- … e mais {count} {(omitted == 1 && !atLeast ? "página" : "páginas")} {whose} fora desta lista; use a busca da memória para encontrá-las.");
     }
 }
