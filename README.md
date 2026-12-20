@@ -23,7 +23,7 @@ src/
   Memorarias.Infrastructure.Llm     clientes de LLM (CLI do Claude Code e API da Anthropic)
   Memorarias.Infrastructure.Sqlite  índice, writer único, FTS5
   Memorarias.Server                 servidor local (ASP.NET) com /hook, composition root e autenticação
-  Memorarias.Cli                    comando `memorarias` (dotnet tool): serve, hook, mcp, consolidate, import-claude, init, search, reindex, migrate-layout
+  Memorarias.Cli                    comando `memorarias` (dotnet tool): serve, hook, mcp, consolidate, import-claude, import-history, init, search, reindex, migrate-layout
 tests/Memorarias.Tests
 docs/DECISIONS.md
 ```
@@ -132,6 +132,20 @@ e `topics/` são importados (para o perfil global). Se algum arquivo ficar sem d
 Para um export de Markdown do Notion use `--format notion` (tira o hash dos nomes, usa o `#` como título e ignora os `.csv`).
 Num export com pastas (Notion), a hierarquia vira subpasta: quando uma seção de um escopo passa de 12 páginas, as pastas de origem com
 duas ou mais páginas viram subpastas (`concepts/musica/...`), e a página de um tema entra na pasta dos filhos. O rodapé de cada página diz de onde ela veio; troque o texto com `--source "docs do repositório X"` quando a pasta não for um export de memórias do Claude.
+
+### Importar o histórico do Claude Code
+
+Os hooks só capturam sessões novas. Para trazer as conversas antigas (`~/.claude/projects/*/*.jsonl`):
+
+```bash
+memorarias import-history --dry-run             # lista as sessões e quantos pedidos e ferramentas cada uma tem
+memorarias import-history --since 2026-06-01    # envia como eventos de sessão, com a data original
+memorarias consolidate --dry-run --limit 3      # só então o LLM extrai decisões, armadilhas e procedimentos
+```
+
+Entram apenas os pedidos do usuário e as ferramentas que alteram arquivos ou rodam comandos, o mesmo que os hooks capturam
+(com os segredos removidos). Respostas, raciocínio, saídas de ferramenta e subagentes ficam de fora. Repetir o comando não duplica nada.
+A pasta de cada sessão decide o escopo; sem `.memorarias.toml` o projeto é a raiz do repositório git, no workspace `default`.
 
 ### Autenticação do LLM
 

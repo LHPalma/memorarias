@@ -13,7 +13,8 @@ public sealed record HookEvent(
     string IdempotencyKey,
     string? Prompt = null,
     string? ToolName = null,
-    string? ToolTarget = null);
+    string? ToolTarget = null,
+    DateTimeOffset? At = null);
 
 public enum IngestOutcome
 {
@@ -42,7 +43,9 @@ public sealed class IngestHookEvent(
         if (hook.IdempotencyKey.Length is 0 or > 200)
             throw new ArgumentException("Chave de idempotência inválida.", nameof(hook));
 
-        var now = clock.GetUtcNow();
+        // Hooks ao vivo não trazem hora; a importação de histórico traz a hora original (nunca no futuro).
+        var current = clock.GetUtcNow();
+        var now = hook.At is { } at && at <= current ? at : current;
         var agent = AgentKinds.Parse(hook.Agent);
         var scope = scopes.Resolve(hook.WorkingDirectory);
 

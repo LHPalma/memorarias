@@ -30,6 +30,7 @@ try
         "mcp" => await Commands.McpAsync(paths),
         "consolidate" => await Commands.ConsolidateAsync(paths, options),
         "import-claude" => await Commands.ImportClaudeAsync(paths, options),
+        "import-history" => await Commands.ImportHistoryAsync(paths, options),
         "init" => Commands.Init(paths),
         "reindex" => await Commands.ReindexAsync(paths),
         "migrate-layout" => await Commands.MigrateLayoutAsync(paths, options),
@@ -60,6 +61,9 @@ internal static class Commands
               import-claude PASTA|ZIP [--map ARQUIVO] [--format notion] [--source RÓTULO] [--dry-run]
                                            importa o export de memórias do Claude (ou de Markdown do Notion); o mapa diz para onde cada
                                            grupo vai (sem --map só profile, preferences e topics, no perfil global)
+              import-history [PASTA] [--since AAAA-MM-DD] [--limit N] [--dry-run]
+                                           importa as conversas antigas do Claude Code (padrão ~/.claude/projects) como sessões,
+                                           com a data original; depois rode `consolidate` para virar memória
               search "texto" [--cwd PASTA] busca no projeto da pasta e no perfil global
               reindex                      reconstrói o índice SQLite a partir da wiki e atualiza os _index.md
               migrate-layout [--map ARQUIVO] [--dry-run]
@@ -114,6 +118,61 @@ internal static class Commands
         var report = await server.PostAsync<ConsolidationReport>("/api/consolidate", new { dryRun, limit }, CancellationToken.None)
             ?? throw new MemoryApiException("resposta vazia do servidor");
         return ConsolidationPrinter.Print(report, Console.Out);
+    }
+
+    public static async Task<int> ImportHistoryAsync(MemorariasPaths paths, Args options)
+    {
+        var root = options.Positional.Count > 0
+            ? options.Positional[0]
+            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".claude", "projects");
+        if (!Directory.Exists(root)) { Console.Error.WriteLine($"pasta não encontrada: {root}"); return 2; }
+
+        DateTimeOffset? since = DateTimeOffset.TryParse(options.Option("since"), System.Globalization.CultureInfo.InvariantCulture,
+            System.Globalization.DateTimeStyles.AssumeUniversal, out var from) ? from : null;
+        int? limit = int.TryParse(options.Option("limit"), out var n) && n > 0 ? n : null;
+        var dryRun = options.Flag("dry-run");
+
+        var sessions = new List<HistorySession>();
+        foreach (var file in ClaudeHistory.FindSessionFiles(root))
+        {
+            if (ClaudeHistory.Read(file) is not { } session) continue;
+            if (since is { } min && (session.End ?? session.Start) < min) continue;
+            sessions.Add(session);
+        }
+        sessions = [.. sessions.OrderBy(s => s.Start ?? DateTimeOffset.MinValue)];
+        if (limit is { } max) sessions = [.. sessions.Take(max)];
+
+        foreach (var s in sessions)
+            Console.WriteLine($"{s.Start:yyyy-MM-dd}  {s.Prompts,4} pedidos  {s.Tools,4} ferramentas  {s.Cwd ?? "(sem pasta)"}");
+        Console.WriteLine($"{sessions.Count} sessão(ões), {sessions.Sum(s => s.Prompts)} pedidos, {sessions.Sum(s => s.Tools)} ferramentas.");
+        if (dryRun || sessions.Count == 0) { if (dryRun) Console.WriteLine("Simulação: nada foi enviado."); return 0; }
+
+        using var http = new HttpClient { BaseAddress = new Uri($"http://127.0.0.1:{MemorariasPaths.ResolvePort()}") };
+        var server = new ServerClient(http, paths, TimeSpan.FromSeconds(60));
+        int stored = 0, duplicate = 0, ignored = 0, rejected = 0;
+        foreach (var session in sessions)
+        {
+            foreach (var chunk in session.Events.Chunk(HookEndpoints.MaxBatchItems))
+            {
+                var body = chunk.Select(e => new { @event = e.Event, agent = ClaudeHistory.Agent, key = e.Key, payload = e.Payload }).ToArray();
+                var results = await server.PostAsync<List<System.Text.Json.JsonElement>>("/hook/batch", body, CancellationToken.None)
+                    ?? throw new MemoryApiException("resposta vazia do servidor");
+                foreach (var r in results)
+                {
+                    switch (r.TryGetProperty("outcome", out var o) ? o.GetString() : null)
+                    {
+                        case "stored": stored++; break;
+                        case "duplicate": duplicate++; break;
+                        case "ignored": ignored++; break;
+                        default: rejected++; break;
+                    }
+                }
+            }
+        }
+
+        Console.WriteLine($"Eventos: {stored} novos, {duplicate} repetidos, {ignored} ignorados, {rejected} rejeitados.");
+        Console.WriteLine("Rode `memorarias consolidate --dry-run --limit 3` para ver o que a consolidação extrairia.");
+        return rejected == 0 ? 0 : 1;
     }
 
     public static async Task<int> ImportClaudeAsync(MemorariasPaths paths, Args options)

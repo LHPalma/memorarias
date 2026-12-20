@@ -25,7 +25,11 @@ public static class ClaudeCodePayload
             idempotencyKey,
             Prompt: Text(root, "prompt"),
             ToolName: tool,
-            ToolTarget: tool is null ? null : Target(tool, root, cwd));
+            ToolTarget: tool is null ? null : Target(tool, root, cwd),
+            At: Text(root, "timestamp") is { } stamp
+                && DateTimeOffset.TryParse(stamp, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AssumeUniversal, out var at)
+                ? at
+                : null);
     }
 
     private static string? Target(string tool, JsonElement root, string? cwd)
