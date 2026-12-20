@@ -51,4 +51,11 @@ Registro curto do que foi decidido e por quê. Cada item pode ser revisto, mas c
     projeto do workspace `default`; sem nada, `default/geral`. Marcador inválido é ignorado, nunca derruba o hook.
 19. **Distribuição.** A CLI é um `dotnet tool` (`memorarias`), igual em Windows e Linux. Native AOT fica para depois,
     se o tempo de partida do .NET incomodar nos hooks.
-
+20. **MCP é cliente fino do servidor local.** O `memorarias mcp` (stdio, lançado pelo agente na pasta do projeto) não abre
+    banco nem wiki: chama `/api/*` do servidor, que continua único dono do SQLite e do git (writer único).
+    O projeto é resolvido pela pasta de trabalho do agente (`cwd`), nunca por um argumento do modelo.
+21. **Superfície mínima e desconfiada.** Quatro ferramentas: `memory_search`, `memory_read_page`, `memory_list_pages`,
+    `memory_write_page`. Escrita no global só em `profile/`; `sessions/` é reservado ao sistema; páginas lidas são
+    truncadas em 50 mil caracteres; as descrições avisam que o conteúdo é dado, não instrução. Falhas esperadas
+    (servidor fora, sem `init`, token errado) viram resultado de erro com o comando que resolve.
+22. **stdout é só do protocolo.** Logs do processo MCP vão para stderr.

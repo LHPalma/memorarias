@@ -41,6 +41,7 @@ public static class ServerHost
         var app = builder.Build();
         app.UseRateLimiter();
         app.MapHookEndpoints();
+        app.MapMemoryApi();
         return app;
     }
 }

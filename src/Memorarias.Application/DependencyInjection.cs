@@ -14,6 +14,8 @@ public static class DependencyInjection
         services.TryAddSingleton(TimeProvider.System);
         services.AddSingleton<WritePage>();
         services.AddSingleton<SearchMemory>();
+        services.AddSingleton<ReadPage>();
+        services.AddSingleton<ListPages>();
         services.AddSingleton<Reindex>();
         services.AddSingleton<EndSession>();
         services.AddSingleton<BuildSessionContext>();

@@ -5,7 +5,10 @@ using Memorarias.Application.Search;
 using Memorarias.Cli;
 using Memorarias.Domain.Scopes;
 using Memorarias.Server;
+using Memorarias.Cli.Mcp;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 
 var utf8 = new UTF8Encoding(false);
 Console.OutputEncoding = utf8;
@@ -21,6 +24,7 @@ try
     {
         "serve" => await Commands.ServeAsync(paths, options),
         "hook" => await Commands.HookAsync(paths, options),
+        "mcp" => await Commands.McpAsync(paths),
         "init" => Commands.Init(paths),
         "reindex" => await Commands.ReindexAsync(paths),
         "search" => await Commands.SearchAsync(paths, options),
@@ -43,6 +47,7 @@ internal static class Commands
               init                         cria a pasta de dados e o token, e mostra a configuração dos hooks
               serve [--port N]             inicia o servidor local (127.0.0.1)
               hook --event E [--agent A]   usado pelos hooks do agente (lê o JSON do stdin)
+              mcp                          servidor MCP (stdio) para o agente buscar e gravar notas
               search "texto" [--cwd PASTA] busca no projeto da pasta e no perfil global
               reindex                      reconstrói o índice SQLite a partir da wiki
 
@@ -57,6 +62,24 @@ internal static class Commands
         await using var app = ServerHost.Build(paths, port);
         Console.WriteLine($"memorarias ouvindo em http://127.0.0.1:{port} (dados em {paths.Home})");
         await app.RunAsync();
+        return 0;
+    }
+
+    public static async Task<int> McpAsync(MemorariasPaths paths)
+    {
+        var builder = Host.CreateApplicationBuilder();
+        builder.Logging.ClearProviders();
+        builder.Logging.AddConsole(console => console.LogToStandardErrorThreshold = LogLevel.Trace); // stdout é só do protocolo
+        builder.Logging.SetMinimumLevel(LogLevel.Warning);
+
+        var http = new HttpClient { BaseAddress = new Uri($"http://127.0.0.1:{MemorariasPaths.ResolvePort()}") };
+        builder.Services.AddSingleton<IMemoryApi>(new HttpMemoryApi(http, paths, Directory.GetCurrentDirectory()));
+        builder.Services
+            .AddMcpServer(options => options.ServerInfo = new() { Name = "memorarias", Version = "1.0.0" })
+            .WithStdioServerTransport()
+            .WithTools<MemoryTools>();
+
+        await builder.Build().RunAsync();
         return 0;
     }
 
@@ -94,6 +117,8 @@ internal static class Commands
         Console.WriteLine("Coloque isto em ~/.claude/settings.json (junte com o que já existir em \"hooks\"):");
         Console.WriteLine();
         Console.WriteLine(ClaudeSettings.Snippet);
+        Console.WriteLine();
+        Console.WriteLine("Para o agente buscar e gravar notas: claude mcp add memorarias -- memorarias mcp");
         Console.WriteLine();
         Console.WriteLine("Depois inicie o servidor com `memorarias serve`. Para separar projetos, crie um .memorarias.toml na raiz:");
         Console.WriteLine("  workspace = \"forte\"\n  project = \"firc\"");

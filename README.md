@@ -22,7 +22,7 @@ src/
   Memorarias.Infrastructure.Wiki    markdown em disco, escrita atômica, git (LibGit2Sharp)
   Memorarias.Infrastructure.Sqlite  índice, writer único, FTS5
   Memorarias.Server                 servidor local (ASP.NET) com /hook, composition root e autenticação
-  Memorarias.Cli                    comando `memorarias` (dotnet tool): serve, hook, init, search, reindex
+  Memorarias.Cli                    comando `memorarias` (dotnet tool): serve, hook, mcp, init, search, reindex
 tests/Memorarias.Tests
 docs/DECISIONS.md
 ```
@@ -35,9 +35,11 @@ Pronto e testado (Windows e Linux no CI):
 - Wiki em markdown com git, índice SQLite com busca FTS5, `Reindex`.
 - Duas camadas de memória (perfil global e workspace/projeto) com `.memorarias.toml`.
 - Sessões: captura por hooks do Claude Code, resumo da sessão na wiki e handoff para a próxima sessão.
-- Servidor local autenticado (`/hook`, `/hook/batch`) e CLI com spool offline.
+- Servidor local autenticado (`/hook`, `/hook/batch`, `/api/*`) e CLI com spool offline.
+- Servidor MCP (`memorarias mcp`, stdio): o agente busca, lê, lista e grava notas (`memory_search`,
+  `memory_read_page`, `memory_list_pages`, `memory_write_page`).
 
-Próximos passos: servidor MCP (busca e escrita de notas pelo agente), consolidação com LLM,
+Próximos passos: consolidação com LLM,
 sincronização (Obsidian, Drive, Notion) e outros agentes além do Claude Code.
 
 ## Como usar
@@ -59,6 +61,15 @@ project = "firc"
 ```
 
 Sem o arquivo, o projeto é a raiz do repositório git, dentro do workspace `default`.
+
+Para o agente usar a memória como ferramenta (no Windows e no Linux):
+
+```bash
+claude mcp add memorarias -- memorarias mcp
+```
+
+O projeto vem da pasta onde o agente está rodando, não do que o modelo diz. Gravar no perfil global só é
+aceito para caminhos em `profile/`, e o texto que volta das ferramentas é histórico a confirmar, nunca ordem.
 
 Outros comandos: `memorarias search "texto"` e `memorarias reindex`.
 Se o servidor estiver fora do ar, os hooks guardam os eventos num spool local (sem segredos) e entregam depois.

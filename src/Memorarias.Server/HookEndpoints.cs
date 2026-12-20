@@ -21,18 +21,22 @@ public static class HookEndpoints
 
         var hooks = app.MapGroup("/hook")
             .RequireRateLimiting(RateLimitPolicy)
-            .AddEndpointFilter(async (context, next) =>
-            {
-                var token = context.HttpContext.RequestServices.GetRequiredService<AuthToken>();
-                var header = context.HttpContext.Request.Headers.Authorization.ToString();
-                var presented = header.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase) ? header[7..].Trim() : null;
-                return token.Matches(presented) ? await next(context) : Results.Unauthorized();
-            });
+            .RequireToken();
 
         hooks.MapPost("/", HandleOne);
         hooks.MapPost("/batch", HandleBatch);
         return app;
     }
+
+    /// <summary>Exige <c>Authorization: Bearer &lt;token&gt;</c> em todas as rotas do grupo.</summary>
+    public static RouteGroupBuilder RequireToken(this RouteGroupBuilder group) =>
+        group.AddEndpointFilter(async (context, next) =>
+        {
+            var token = context.HttpContext.RequestServices.GetRequiredService<AuthToken>();
+            var header = context.HttpContext.Request.Headers.Authorization.ToString();
+            var presented = header.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase) ? header[7..].Trim() : null;
+            return token.Matches(presented) ? await next(context) : Results.Unauthorized();
+        });
 
     private static async Task<IResult> HandleOne(HttpContext http, IngestHookEvent ingest, CancellationToken ct)
     {
