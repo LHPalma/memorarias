@@ -75,8 +75,9 @@ public sealed class SqliteSessionStore(SqliteDatabase database) : ISessionStore
         using var connection = database.OpenReader();
         using var command = connection.CreateCommand();
         command.CommandText = """
-            SELECT kind, title, body, at FROM observations
-            WHERE session_id = $session ORDER BY id LIMIT $limit
+            SELECT kind, title, body, at FROM
+                (SELECT id, kind, title, body, at FROM observations WHERE session_id = $session ORDER BY id DESC LIMIT $limit)
+            ORDER BY id
             """;
         command.Parameters.AddWithValue("$session", id.Value);
         command.Parameters.AddWithValue("$limit", Math.Clamp(limit, 1, 10_000));

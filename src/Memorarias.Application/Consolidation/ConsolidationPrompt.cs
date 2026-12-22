@@ -10,9 +10,15 @@ public sealed record ShownPage(string Path, string Title, string Body, bool Full
 public static class ConsolidationPrompt
 {
     public const int MaxSessionChars = 8_000;
-    public const int MaxPrompts = 40;
-    public const int MaxFiles = 40;
-    public const int MaxCommands = 20;
+    // Do mais farto ao mais enxuto: vale o primeiro que cabe em MaxSessionChars. Encurtar os itens preserva o fim da
+    // sessão, que um corte no texto pronto perderia (os últimos pedidos e todos os comandos).
+    private static readonly (int PromptChars, int FirstPrompts, int LastPrompts, int Files, int Commands, int CommandChars)[] Sizes =
+    [
+        (1_000, 10, 30, 40, 20, 200),
+        (300, 10, 30, 30, 15, 160),
+        (160, 6, 18, 20, 10, 120),
+        (100, 3, 12, 12, 8, 100),
+    ];
 
     public const string System = """
         Você é o consolidador da memória de longo prazo de um agente de código.
@@ -83,21 +89,29 @@ public static class ConsolidationPrompt
     public static string SessionBlock(Session session, IReadOnlyList<Observation> observations)
     {
         var prompts = observations.Where(o => o.Kind == ObservationKind.UserPrompt).Select(o => CapturePolicy.StripInjected(o.Body)).Where(b => b.Length > 0).ToList();
-        var tools = observations.Where(o => o.Kind == ObservationKind.ToolUse).ToList();
-        var files = tools.Where(o => CapturePolicy.IsFileTool(o.Title)).Select(o => o.Body).Where(b => b.Length > 0).Distinct(StringComparer.Ordinal).ToList();
-        var commands = tools.Where(o => o.Title.Equals("Bash", StringComparison.OrdinalIgnoreCase)).Select(o => o.Body).Where(b => b.Length > 0).ToList();
+        var files = SessionDigest.Files(observations);
+        var commands = observations.Where(o => o.Kind == ObservationKind.ToolUse && o.Title.Equals("Bash", StringComparison.OrdinalIgnoreCase))
+            .Select(o => o.Body).Where(b => b.Length > 0).ToList();
 
-        var sb = new StringBuilder();
-        sb.AppendLine($"<sessao id=\"{Esc(session.Id.Value)}\" inicio=\"{session.StartedAt.UtcDateTime:yyyy-MM-dd HH:mm}Z\" agente=\"{session.Agent}\">");
-        List("Pedidos do usuário", prompts.Take(MaxPrompts).Select(p => Esc(Cut(p, 1_000))), prompts.Count - MaxPrompts);
-        List("Arquivos alterados", files.Take(MaxFiles).Select(Esc), files.Count - MaxFiles);
-        List("Comandos executados", commands.TakeLast(MaxCommands).Select(c => Esc(Cut(c, 200))), commands.Count - MaxCommands);
-        sb.Append("</sessao>");
+        var text = string.Empty;
+        foreach (var size in Sizes)
+        {
+            var sb = new StringBuilder();
+            sb.AppendLine($"<sessao id=\"{Esc(session.Id.Value)}\" inicio=\"{session.StartedAt.UtcDateTime:yyyy-MM-dd HH:mm}Z\" agente=\"{session.Agent}\">");
+            var asked = prompts.Select(p => Esc(Cut(p, size.PromptChars))).ToList();
+            List(sb, "Pedidos do usuário", SessionDigest.Ends(asked, size.FirstPrompts, size.LastPrompts), 0);
+            List(sb, "Arquivos alterados", files.TakeLast(size.Files).Select(Esc), files.Count - size.Files);
+            List(sb, "Comandos executados", commands.TakeLast(size.Commands).Select(c => Esc(Cut(c, size.CommandChars))), commands.Count - size.Commands);
+            sb.Append("</sessao>");
 
-        var text = sb.ToString();
-        return text.Length <= MaxSessionChars ? text : text[..(MaxSessionChars - 20)].TrimEnd() + "\n[truncado]\n</sessao>";
+            text = sb.ToString();
+            if (text.Length <= MaxSessionChars) return text;
+        }
 
-        void List(string heading, IEnumerable<string> items, int omitted)
+        // Só com conteúdo patológico (muito texto escapado ou caminhos enormes).
+        return text[..(MaxSessionChars - 20)].TrimEnd() + "\n[truncado]\n</sessao>";
+
+        static void List(StringBuilder sb, string heading, IEnumerable<string> items, int omitted)
         {
             var list = items.ToList();
             if (list.Count == 0) return;

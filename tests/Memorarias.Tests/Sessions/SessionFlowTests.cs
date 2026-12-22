@@ -132,6 +132,17 @@ public class SessionFlowTests : IDisposable
     }
 
     [Fact]
+    public async Task Acima_do_limite_vem_as_observacoes_mais_recentes_em_ordem()
+    {
+        foreach (var i in Enumerable.Range(1, 5))
+            await _h.Ingest.ExecuteAsync(_h.Event("UserPromptSubmit", "s1", _cwd, prompt: $"pedido {i}"));
+
+        var observations = await _h.Sessions.GetObservationsAsync(SessionId.Parse("s1"), 3, default);
+
+        Assert.Equal(["pedido 3", "pedido 4", "pedido 5"], observations.Select(o => o.Body));
+    }
+
+    [Fact]
     public async Task Ferramentas_de_leitura_sao_ignoradas()
     {
         await _h.Ingest.ExecuteAsync(_h.Event("SessionStart", "s1", _cwd));

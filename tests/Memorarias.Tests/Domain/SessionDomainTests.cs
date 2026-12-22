@@ -126,6 +126,34 @@ public class SessionDigestTests
     }
 
     [Fact]
+    public void Sessao_longa_mostra_os_primeiros_e_os_ultimos_pedidos()
+    {
+        var observations = Enumerable.Range(1, 30).Select(i => Obs(ObservationKind.UserPrompt, "Pedido", $"pedido {i:00}")).ToArray();
+
+        var body = SessionDigest.BuildPageBody(Sample, observations);
+
+        Assert.Contains("- pedido 01", body);
+        Assert.Contains("- pedido 03", body);
+        Assert.DoesNotContain("- pedido 04", body);
+        Assert.Contains("- … 15 no meio", body);
+        Assert.Contains("- pedido 19", body);
+        Assert.Contains("- pedido 30", body);
+    }
+
+    [Fact]
+    public void Arquivos_alem_do_limite_ficam_os_mexidos_por_ultimo()
+    {
+        var observations = Enumerable.Range(0, 40).Select(i => Obs(ObservationKind.ToolUse, "Edit", $"src/f{i:00}.cs"))
+            .Append(Obs(ObservationKind.ToolUse, "Edit", "src/f00.cs")).ToArray(); // o primeiro, mexido de novo no fim
+
+        var body = SessionDigest.BuildPageBody(Sample, observations);
+
+        Assert.Contains("`src/f39.cs`", body);
+        Assert.Contains("`src/f00.cs`", body);
+        Assert.DoesNotContain("`src/f01.cs`", body);
+    }
+
+    [Fact]
     public void Muitos_arquivos_sao_limitados_com_contagem_do_resto()
     {
         var observations = Enumerable.Range(0, 40).Select(i => Obs(ObservationKind.ToolUse, "Edit", $"src/f{i}.cs")).ToArray();
