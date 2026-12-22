@@ -64,6 +64,15 @@ public class SessionFlowTests : IDisposable
     }
 
     [Fact]
+    public async Task Handoff_nao_vaza_entre_projeto_e_area_de_mesmo_nome()
+    {
+        await RunSession("s1", "assunto do projeto");
+
+        Assert.Null(await _h.Sessions.GetOpenHandoffAsync(Scope.ForProject("forte", "firc", ScopeCategory.Areas), null, default));
+        Assert.NotNull(await _h.Sessions.GetOpenHandoffAsync(Firc, null, default));
+    }
+
+    [Fact]
     public async Task Sessao_sem_trabalho_nao_gera_pagina_nem_handoff()
     {
         await _h.Ingest.ExecuteAsync(_h.Event("SessionStart", "vazia", _cwd));

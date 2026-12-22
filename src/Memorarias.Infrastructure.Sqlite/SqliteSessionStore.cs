@@ -180,11 +180,12 @@ public sealed class SqliteSessionStore(SqliteDatabase database) : ISessionStore
         using var command = connection.CreateCommand();
         command.CommandText = """
             SELECT id, session_id, summary, created_at FROM handoffs
-            WHERE workspace = $w AND project = $p AND consumed_at IS NULL
+            WHERE workspace = $w AND category = $c AND project = $p AND consumed_at IS NULL
               AND ($excluding IS NULL OR session_id <> $excluding)
             ORDER BY created_at DESC, id DESC LIMIT 1
             """;
         command.Parameters.AddWithValue("$w", scope.Workspace);
+        command.Parameters.AddWithValue("$c", scope.Category.DirectoryName());
         command.Parameters.AddWithValue("$p", scope.Project);
         command.Parameters.AddWithValue("$excluding", excluding is { } e ? e.Value : DBNull.Value);
 
