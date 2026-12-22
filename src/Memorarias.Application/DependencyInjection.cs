@@ -20,6 +20,7 @@ public static class DependencyInjection
         services.AddSingleton<Reindex>();
         services.AddSingleton<RebuildIndexes>();
         services.AddSingleton<EndSession>();
+        services.AddSingleton<CheckpointSessions>();
         services.AddSingleton<BuildSessionContext>();
         services.AddSingleton<IngestHookEvent>();
         services.AddSingleton<Consolidate>();

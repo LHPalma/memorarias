@@ -89,6 +89,7 @@ internal static class Commands
         var port = int.TryParse(options.Option("port"), out var p) && p is > 0 and < 65536 ? p : MemorariasPaths.ResolvePort();
         await using var app = ServerHost.Build(paths, port);
         Console.WriteLine($"memorarias ouvindo em http://127.0.0.1:{port} (dados em {paths.Home})");
+        Console.WriteLine(app.Services.GetRequiredService<SessionCheckpointOptions>().Describe());
         await app.RunAsync();
         return 0;
     }

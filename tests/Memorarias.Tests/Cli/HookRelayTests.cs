@@ -138,6 +138,18 @@ public sealed class HookRelayTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Fim_do_turno_tambem_entrega_o_spool()
+    {
+        await Offline().RunAsync("UserPromptSubmit", "claude-code", Payload("s1", prompt: "pedido com o servidor fora"));
+        Assert.Single(SpoolFiles());
+
+        await Online().RunAsync("Stop", "claude-code", Payload("s1"));
+
+        Assert.Empty(SpoolFiles());
+        Assert.Contains(await Observations("s1"), o => o.Body == "pedido com o servidor fora");
+    }
+
+    [Fact]
     public async Task Spool_tem_limite_de_arquivos()
     {
         for (var i = 0; i < HookRelay.MaxSpoolFiles + 20; i++)

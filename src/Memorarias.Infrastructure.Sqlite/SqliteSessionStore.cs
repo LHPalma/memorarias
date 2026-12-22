@@ -99,35 +99,80 @@ public sealed class SqliteSessionStore(SqliteDatabase database) : ISessionStore
             end.Parameters.AddWithValue("$at", Format(at));
             end.Parameters.AddWithValue("$id", id.Value);
 
-            string workspace, category, project;
-            using (var reader = end.ExecuteReader())
-            {
-                if (!reader.Read()) return false;
-                workspace = reader.GetString(0);
-                category = reader.GetString(1);
-                project = reader.GetString(2);
-            }
-
-            if (handoffSummary.Length > 0)
-            {
-                using var handoff = connection.CreateCommand();
-                handoff.Transaction = transaction;
-                handoff.CommandText = """
-                    INSERT INTO handoffs (session_id, workspace, category, project, summary, created_at)
-                    VALUES ($id, $w, $c, $p, $summary, $at)
-                    ON CONFLICT (session_id) DO UPDATE SET
-                        summary = excluded.summary, created_at = excluded.created_at, consumed_at = NULL
-                    """;
-                handoff.Parameters.AddWithValue("$id", id.Value);
-                handoff.Parameters.AddWithValue("$w", workspace);
-                handoff.Parameters.AddWithValue("$c", category);
-                handoff.Parameters.AddWithValue("$p", project);
-                handoff.Parameters.AddWithValue("$summary", handoffSummary);
-                handoff.Parameters.AddWithValue("$at", Format(at));
-                handoff.ExecuteNonQuery();
-            }
-            return true;
+            return UpdateSessionAndHandoff(connection, transaction, end, id, at, handoffSummary);
         }, ct);
+
+    public Task<IReadOnlyList<SessionId>> GetCheckpointCandidatesAsync(DateTimeOffset? idleSince, CancellationToken ct)
+    {
+        using var connection = database.OpenReader();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT id FROM sessions
+            WHERE ended_at IS NULL AND (checkpointed_at IS NOT last_activity_at OR last_activity_at <= $idle)
+            ORDER BY last_activity_at, id
+            """;
+        command.Parameters.AddWithValue("$idle", idleSince is { } idle ? Format(idle) : DBNull.Value);
+
+        var result = new List<SessionId>();
+        using var reader = command.ExecuteReader();
+        while (reader.Read()) result.Add(SessionId.Parse(reader.GetString(0)));
+        return Task.FromResult<IReadOnlyList<SessionId>>(result);
+    }
+
+    public Task<bool> SaveCheckpointAsync(SessionId id, DateTimeOffset activity, string handoffSummary, bool close, CancellationToken ct) =>
+        database.WriteAsync((connection, transaction) =>
+        {
+            // CAS: encerrar exige que nada tenha chegado desde a leitura; só salvar não exige, porque a novidade fica para a próxima rodada.
+            using var save = connection.CreateCommand();
+            save.Transaction = transaction;
+            save.CommandText = """
+                UPDATE sessions SET checkpointed_at = $activity, ended_at = CASE WHEN $close = 1 THEN $activity END
+                WHERE id = $id AND ended_at IS NULL AND ($close = 0 OR last_activity_at = $activity)
+                RETURNING workspace, category, project
+                """;
+            save.Parameters.AddWithValue("$activity", Format(activity));
+            save.Parameters.AddWithValue("$close", close ? 1 : 0);
+            save.Parameters.AddWithValue("$id", id.Value);
+
+            // O handoff leva a hora da atividade: uma sessão velha encerrada agora não passa na frente de uma mais recente.
+            return UpdateSessionAndHandoff(connection, transaction, save, id, activity, handoffSummary);
+        }, ct);
+
+    /// <summary>Roda o UPDATE da sessão (que devolve o escopo dela) e, se ele valeu, grava o handoff.</summary>
+    private static bool UpdateSessionAndHandoff(SqliteConnection connection, SqliteTransaction transaction, SqliteCommand update,
+        SessionId id, DateTimeOffset at, string handoffSummary)
+    {
+        string workspace, category, project;
+        using (var reader = update.ExecuteReader())
+        {
+            if (!reader.Read()) return false;
+            workspace = reader.GetString(0);
+            category = reader.GetString(1);
+            project = reader.GetString(2);
+        }
+
+        if (handoffSummary.Length > 0)
+        {
+            using var handoff = connection.CreateCommand();
+            handoff.Transaction = transaction;
+            // Um recado já entregue só volta a valer se mudou: salvar de novo o mesmo texto não o entrega duas vezes.
+            handoff.CommandText = """
+                INSERT INTO handoffs (session_id, workspace, category, project, summary, created_at)
+                VALUES ($id, $w, $c, $p, $summary, $at)
+                ON CONFLICT (session_id) DO UPDATE SET
+                    summary = excluded.summary, created_at = excluded.created_at,
+                    consumed_at = CASE WHEN handoffs.summary = excluded.summary THEN handoffs.consumed_at END
+                """;
+            handoff.Parameters.AddWithValue("$id", id.Value);
+            handoff.Parameters.AddWithValue("$w", workspace);
+            handoff.Parameters.AddWithValue("$c", category);
+            handoff.Parameters.AddWithValue("$p", project);
+            handoff.Parameters.AddWithValue("$summary", handoffSummary);
+            handoff.Parameters.AddWithValue("$at", Format(at));
+            handoff.ExecuteNonQuery();
+        }
+        return true;
+    }
 
     public Task<Handoff?> GetOpenHandoffAsync(Scope scope, SessionId? excluding, CancellationToken ct)
     {

@@ -53,7 +53,8 @@ public sealed class IngestHookEvent(
         {
             case "SessionStart":
                 {
-                    await sessions.EnsureSessionAsync(sessionId, agent, scope, now, reopenIfEnded: true, ct);
+                    // Só abrir uma conversa antiga não é trabalho novo: quem reabre (e devolve à consolidação) é o próximo pedido ou edição.
+                    await sessions.EnsureSessionAsync(sessionId, agent, scope, now, reopenIfEnded: false, ct);
                     var recorded = await sessions.RecordObservationAsync(hook.IdempotencyKey,
                         new Observation(sessionId, ObservationKind.SessionStart, "Início da sessão", string.Empty, now), ct);
                     var text = await context.ExecuteAsync(scope, sessionId, ct);

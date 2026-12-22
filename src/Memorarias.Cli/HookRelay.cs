@@ -33,6 +33,8 @@ public sealed class HookRelay(MemorariasPaths paths, HttpClient http)
 
             var outcome = await SendAsync(token, eventName, agent, stdinJson, key, ct);
             if (outcome.Retry) Spool(eventName, agent, stdinJson, key);
+            // Sessão longa sem SessionEnd (app desktop): o fim do turno também entrega o spool, mas só com o servidor já respondendo.
+            else if (eventName == "Stop") await DrainSpoolAsync(token, ct);
 
             return eventName == "SessionStart" && outcome.AdditionalContext is { Length: > 0 } context
                 ? SessionStartOutput(context)

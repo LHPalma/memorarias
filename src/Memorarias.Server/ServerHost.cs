@@ -18,6 +18,9 @@ public static class ServerHost
         builder.Services.AddMemorarias(paths);
         builder.Services.AddSingleton(AuthToken.LoadOrCreate(paths.AuthTokenFile));
 
+        builder.Services.AddSingleton(SessionCheckpointOptions.Resolve());
+        builder.Services.AddHostedService<SessionCheckpointService>();
+
         // Hooks nunca esperam em fila: servidor saturado responde 429 e o agente segue a vida.
         builder.Services.AddRateLimiter(options =>
         {

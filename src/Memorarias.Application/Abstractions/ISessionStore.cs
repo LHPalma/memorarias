@@ -25,6 +25,19 @@ public interface ISessionStore
     /// </summary>
     Task<bool> CompleteSessionAsync(SessionId id, DateTimeOffset at, string handoffSummary, CancellationToken ct);
 
+    /// <summary>
+    /// Sessões abertas que mudaram desde o último salvamento ou que estão paradas desde <paramref name="idleSince"/>
+    /// (null ignora as paradas), da atividade mais antiga para a mais nova.
+    /// </summary>
+    Task<IReadOnlyList<SessionId>> GetCheckpointCandidatesAsync(DateTimeOffset? idleSince, CancellationToken ct);
+
+    /// <summary>
+    /// Numa única transação: registra que a sessão está salva até <paramref name="activity"/> (a última atividade lida),
+    /// grava o handoff e, se <paramref name="close"/>, encerra a sessão. Devolve false, sem mudar nada, se ela já foi
+    /// encerrada ou se era para encerrar e chegou atividade nova.
+    /// </summary>
+    Task<bool> SaveCheckpointAsync(SessionId id, DateTimeOffset activity, string handoffSummary, bool close, CancellationToken ct);
+
     /// <summary>Handoff mais recente ainda não entregue neste escopo, ignorando o de uma sessão específica.</summary>
     Task<Handoff?> GetOpenHandoffAsync(Scope scope, SessionId? excluding, CancellationToken ct);
 

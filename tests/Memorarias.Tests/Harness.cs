@@ -26,6 +26,7 @@ public sealed class Harness : IDisposable
     public Reindex Reindex { get; }
     public RebuildIndexes Rebuild { get; }
     public EndSession EndSession { get; }
+    public CheckpointSessions Checkpoint { get; }
     public BuildSessionContext Context { get; }
     public IngestHookEvent Ingest { get; }
     public FakeLlm Llm { get; } = new();
@@ -42,6 +43,7 @@ public sealed class Harness : IDisposable
         Reindex = new Reindex(Wiki, Index);
         Rebuild = new RebuildIndexes(Wiki, Clock);
         EndSession = new EndSession(Sessions, WritePage, Clock);
+        Checkpoint = new CheckpointSessions(Sessions, EndSession, Clock);
         Context = new BuildSessionContext(Index, Sessions, Clock);
         Ingest = new IngestHookEvent(Sessions, Scopes, EndSession, Context, Clock);
         Consolidate = new Consolidate(Sessions, Index, WritePage, Llm, Clock, Wiki);

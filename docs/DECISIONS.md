@@ -112,3 +112,14 @@ Registro curto do que foi decidido e por quê. Cada item pode ser revisto, mas c
     dos filhos; pastas de uma página e seções pequenas ficam soltas. Nomes iguais em pastas diferentes são desempatados pelo nome
     da pasta de origem, e só uma colisão que isso não resolve aborta a importação.
 
+## 2026-12-22 — Salvamento periódico
+
+34. **Quem marca o tempo é o servidor.** Os agentes só têm hooks por evento e, no app desktop, o `SessionEnd` pode nunca vir. O `serve`
+    faz uma rodada na partida e a cada 10 min: grava página e handoff das sessões abertas com novidade desde a última rodada
+    (`checkpointed_at`, migration v5) e encerra as paradas há 60 min. Rejeitado: contar o tempo dentro do hook `Stop`, que não dispara
+    justamente quando a sessão para.
+35. **Encerrar por inatividade é reversível e não repete trabalho.** Vale a hora da última atividade, não a do encerramento; se chegar
+    algo durante o salvamento, a sessão não é encerrada. Só pedido ou edição reabre: abrir uma conversa antiga não a devolve à
+    consolidação. Handoff já entregue só volta a valer se o texto mudou (completa a 16), e sessão parada há mais de 7 dias
+    ganha página, mas não handoff.
+36. **O `Stop` também entrega o spool** (completa a 11), depois de o servidor responder, para uma sessão longa não segurar eventos.

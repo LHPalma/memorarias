@@ -36,6 +36,7 @@ Pronto e testado (Windows e Linux no CI):
 - Wiki em markdown com git, índice SQLite com busca FTS5, `Reindex`.
 - Duas camadas de memória (perfil global e workspace/tipo/nome) com `.memorarias.toml`.
 - Sessões: captura por hooks do Claude Code, resumo da sessão na wiki e handoff para a próxima sessão.
+- Salvamento periódico das sessões abertas (10 em 10 minutos) e encerramento das paradas, sem depender de `/exit`.
 - Servidor local autenticado (`/hook`, `/hook/batch`, `/api/*`) e CLI com spool offline.
 - Servidor MCP (`memorarias mcp`, stdio): o agente busca, lê, lista e grava notas (`memory_search`,
   `memory_read_page`, `memory_list_pages`, `memory_write_page`).
@@ -73,6 +74,17 @@ C:\Users\voce\Documents\GitHub\musica       => pessoal/areas/musica
 
 Sem mapa também, o projeto é a raiz do repositório git, dentro do workspace `default`. O marcador aceita ainda `kind = "areas"`
 para um assunto sem repositório (estudo, hobby); o padrão é `projetos`.
+
+### Quando a sessão é salva
+
+A página da sessão e o recado para a próxima são gravados quando o agente avisa que acabou (`SessionEnd`) e também por tempo, porque
+no app desktop não há `/exit`. O Claude Code só tem hooks por evento, então quem marca o tempo é o `memorarias serve`:
+
+- a cada 10 minutos (e ao iniciar), salva as sessões abertas que tiveram novidade; sem novidade, não grava nada;
+- depois de 60 minutos sem atividade, encerra a sessão, e ela passa a valer para o `memorarias consolidate`. Um novo pedido a reabre.
+
+`MEMORARIAS_CHECKPOINT_MINUTES` e `MEMORARIAS_IDLE_MINUTES` trocam esses tempos (`0` desliga; desligar o primeiro desliga os dois).
+Isso não chama o LLM: a consolidação continua sendo um comando seu. Não é preciso mudar os hooks em `settings.json`.
 
 ### Como a wiki fica em disco
 
@@ -195,7 +207,7 @@ com `claude setup-token` e defina `CLAUDE_CODE_OAUTH_TOKEN` **só no terminal em
 Outros comandos: `memorarias search "texto"` e `memorarias reindex` (reconstrói o índice SQLite e os `_index.md`).
 Se o servidor estiver fora do ar, os hooks guardam os eventos num spool local (sem segredos) e entregam depois.
 
-Variáveis: `MEMORARIAS_HOME` (pasta de dados) e `MEMORARIAS_PORT`.
+Variáveis: `MEMORARIAS_HOME` (pasta de dados), `MEMORARIAS_PORT`, `MEMORARIAS_CHECKPOINT_MINUTES` e `MEMORARIAS_IDLE_MINUTES`.
 
 ## Desenvolvimento
 

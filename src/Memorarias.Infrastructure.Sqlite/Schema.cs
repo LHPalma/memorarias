@@ -142,5 +142,10 @@ internal static class Schema
             INSERT INTO pages_fts(rowid, title, body, tags) VALUES (new.id, new.title, new.body, new.tags);
         END;
         """,
+        // v5: até que atividade a sessão aberta já foi salva na wiki (salvamento periódico)
+        """
+        ALTER TABLE sessions ADD COLUMN checkpointed_at TEXT;
+        CREATE INDEX ix_sessions_open ON sessions (last_activity_at) WHERE ended_at IS NULL;
+        """,
     ];
 }
