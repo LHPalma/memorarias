@@ -82,7 +82,7 @@ public static class ConsolidationPrompt
 
     public static string SessionBlock(Session session, IReadOnlyList<Observation> observations)
     {
-        var prompts = observations.Where(o => o.Kind == ObservationKind.UserPrompt).Select(o => o.Body).Where(b => b.Length > 0).ToList();
+        var prompts = observations.Where(o => o.Kind == ObservationKind.UserPrompt).Select(o => CapturePolicy.StripInjected(o.Body)).Where(b => b.Length > 0).ToList();
         var tools = observations.Where(o => o.Kind == ObservationKind.ToolUse).ToList();
         var files = tools.Where(o => CapturePolicy.IsFileTool(o.Title)).Select(o => o.Body).Where(b => b.Length > 0).Distinct(StringComparer.Ordinal).ToList();
         var commands = tools.Where(o => o.Title.Equals("Bash", StringComparison.OrdinalIgnoreCase)).Select(o => o.Body).Where(b => b.Length > 0).ToList();

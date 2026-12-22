@@ -14,7 +14,7 @@ public static class SessionDigest
 
     public static string BuildPageBody(Session session, IReadOnlyList<Observation> observations)
     {
-        var prompts = observations.Where(o => o.Kind == ObservationKind.UserPrompt).Select(o => o.Body).ToList();
+        var prompts = Prompts(observations);
         var tools = observations.Where(o => o.Kind == ObservationKind.ToolUse).ToList();
         var files = tools.Where(o => CapturePolicy.IsFileTool(o.Title)).Select(o => o.Body)
             .Where(b => b.Length > 0).Distinct(StringComparer.Ordinal).ToList();
@@ -34,7 +34,7 @@ public static class SessionDigest
     /// <summary>Texto curto do handoff. Sempre se apresenta como histórico a ser confirmado, nunca como instrução.</summary>
     public static string BuildHandoff(Session session, IReadOnlyList<Observation> observations)
     {
-        var prompts = observations.Where(o => o.Kind == ObservationKind.UserPrompt).Select(o => FirstLine(o.Body, 200)).ToList();
+        var prompts = Prompts(observations).Select(p => FirstLine(p, 200)).ToList();
         var files = observations.Where(o => o.Kind == ObservationKind.ToolUse && CapturePolicy.IsFileTool(o.Title))
             .Select(o => o.Body).Where(b => b.Length > 0).Distinct(StringComparer.Ordinal).ToList();
 
@@ -49,6 +49,11 @@ public static class SessionDigest
             sb.AppendLine("Arquivos alterados: " + string.Join(", ", files.TakeLast(8).Select(f => $"`{f}`")));
         return sb.ToString().TrimEnd();
     }
+
+    // Sessões gravadas antes da captura tirar os blocos do agente ainda os têm no banco.
+    private static List<string> Prompts(IReadOnlyList<Observation> observations) =>
+        observations.Where(o => o.Kind == ObservationKind.UserPrompt)
+            .Select(o => CapturePolicy.StripInjected(o.Body)).Where(p => p.Length > 0).ToList();
 
     private static void Section(StringBuilder sb, string heading, IEnumerable<string> items, int omitted)
     {

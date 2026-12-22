@@ -44,6 +44,22 @@ public class CapturePolicyTests
         Assert.DoesNotContain("abcdefghijklmnop", target);
         Assert.True(target.Length < 330);
     }
+
+    [Theory]
+    [InlineData("<system-reminder>\nregras\n</system-reminder>\nmigrar a rota", "migrar a rota")]
+    [InlineData("<system-reminder>a</system-reminder>\n\n<system-reminder>b</system-reminder>\nmigrar a rota", "migrar a rota")]
+    [InlineData("<task-notification>\n<status>completed</status>\n</task-notification>", "")]
+    [InlineData("<system-reminder>sem fechamento", "")]
+    [InlineData("o que é <system-reminder> no log?", "o que é <system-reminder> no log?")]
+    public void Pedido_perde_os_blocos_que_o_agente_poe_na_frente(string prompt, string expected) =>
+        Assert.Equal(expected, CapturePolicy.CleanPrompt(prompt));
+
+    [Fact]
+    public void Bloco_grande_na_frente_nao_consome_o_limite_do_pedido()
+    {
+        var prompt = "<system-reminder>" + new string('r', CapturePolicy.PromptMaxLength * 2) + "</system-reminder>\nmigrar a rota";
+        Assert.Equal("migrar a rota", CapturePolicy.CleanPrompt(prompt));
+    }
 }
 
 public class SessionDigestTests
@@ -88,6 +104,25 @@ public class SessionDigestTests
         Assert.Contains("Primeiro pedido: primeiro", handoff);
         Assert.Contains("`src/A.cs`", handoff);
         Assert.Contains("sessions/s1.md", handoff);
+    }
+
+    [Fact]
+    public void Pedidos_ja_gravados_com_blocos_sao_limpos_no_resumo_e_no_handoff()
+    {
+        var observations = new[]
+        {
+            Obs(ObservationKind.UserPrompt, "Pedido", "<system-reminder>\nregras\n</system-reminder>\ncriar o endpoint"),
+            Obs(ObservationKind.UserPrompt, "Pedido", "<task-notification>\n<status>completed</status>\n</task-notification>"),
+        };
+
+        var body = SessionDigest.BuildPageBody(Sample, observations);
+        var handoff = SessionDigest.BuildHandoff(Sample, observations);
+
+        Assert.Contains("- criar o endpoint", body);
+        Assert.DoesNotContain("system-reminder", body);
+        Assert.DoesNotContain("task-notification", body);
+        Assert.Contains("Último pedido: criar o endpoint", handoff);
+        Assert.DoesNotContain("Primeiro pedido", handoff); // só há um pedido de verdade
     }
 
     [Fact]
