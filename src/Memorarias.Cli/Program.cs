@@ -426,7 +426,7 @@ internal static class ClaudeSettings
           "hooks": {
             "SessionStart":    [{ "hooks": [{ "type": "command", "command": "memorarias hook --event SessionStart",    "timeout": 5 }] }],
             "UserPromptSubmit":[{ "hooks": [{ "type": "command", "command": "memorarias hook --event UserPromptSubmit","timeout": 5 }] }],
-            "PostToolUse":     [{ "matcher": "Edit|Write|MultiEdit|NotebookEdit|Bash",
+            "PostToolUse":     [{ "matcher": "Edit|Write|MultiEdit|NotebookEdit|Bash|PowerShell",
                                   "hooks": [{ "type": "command", "command": "memorarias hook --event PostToolUse",     "timeout": 5 }] }],
             "Stop":            [{ "hooks": [{ "type": "command", "command": "memorarias hook --event Stop",             "timeout": 5 }] }],
             "SessionEnd":      [{ "hooks": [{ "type": "command", "command": "memorarias hook --event SessionEnd",       "timeout": 10 }] }]

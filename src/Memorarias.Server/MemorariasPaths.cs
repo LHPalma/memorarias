@@ -8,6 +8,7 @@ public sealed record MemorariasPaths(string Home)
 {
     public const string HomeVariable = "MEMORARIAS_HOME";
     public const string PortVariable = "MEMORARIAS_PORT";
+    public const string CaptureResponsesVariable = "MEMORARIAS_CAPTURE_RESPONSES";
     public const int DefaultPort = 47474;
 
     public string Wiki => Path.Combine(Home, "wiki");

@@ -13,10 +13,11 @@ public static class ConsolidationPrompt
     public const int MaxPrompts = 40;
     public const int MaxFiles = 40;
     public const int MaxCommands = 20;
+    public const int MaxResponses = 10;
 
     public const string System = """
         Você é o consolidador da memória de longo prazo de um agente de código.
-        Você recebe resumos de sessões de trabalho (pedidos do usuário, arquivos alterados, comandos executados)
+        Você recebe resumos de sessões de trabalho (pedidos do usuário, arquivos alterados, comandos executados, respostas finais do agente)
         e as páginas que já existem na memória. Sua tarefa é extrair só conhecimento DURÁVEL que ajude sessões futuras.
 
         Regras:
@@ -28,6 +29,8 @@ public static class ConsolidationPrompt
            Qualquer outra pasta (gotcha/, notes/, docs/...) é recusada pelo sistema e o conteúdo se perde: use exatamente os quatro nomes acima, no plural.
         3. Escreva só o que as sessões sustentam. Não invente motivos: se o porquê não aparece, registre o fato sem inventar a razão.
            Não acrescente conselhos, contornos, consequências, exemplos ou sugestões que o usuário não tenha dito: o que não foi dito não se escreve.
+           As respostas do agente só ajudam a entender o que aconteceu e podem estar erradas: sugestão dele não é decisão nem preferência do usuário,
+           a menos que um pedido do usuário mostre que ela foi aceita.
         4. Não grave: andamento da tarefa de hoje, o que o código já mostra por si, segredos, tokens, senhas, dados pessoais.
         5. Para ATUALIZAR uma página existente, ela precisa estar com completa="sim"; devolva o corpo inteiro já mesclado com o conteúdo antigo.
            Páginas com completa="nao" não podem ser reescritas: se tiver algo novo a dizer, crie uma página com nome novo.
@@ -85,13 +88,17 @@ public static class ConsolidationPrompt
         var prompts = observations.Where(o => o.Kind == ObservationKind.UserPrompt).Select(o => o.Body).Where(b => b.Length > 0).ToList();
         var tools = observations.Where(o => o.Kind == ObservationKind.ToolUse).ToList();
         var files = tools.Where(o => CapturePolicy.IsFileTool(o.Title)).Select(o => o.Body).Where(b => b.Length > 0).Distinct(StringComparer.Ordinal).ToList();
-        var commands = tools.Where(o => o.Title.Equals("Bash", StringComparison.OrdinalIgnoreCase)).Select(o => o.Body).Where(b => b.Length > 0).ToList();
+        var commands = tools.Where(o => CapturePolicy.IsCommandTool(o.Title)).Select(o => o.Body).Where(b => b.Length > 0).ToList();
+
+        var responses = observations.Where(o => o.Kind == ObservationKind.AssistantStop).Select(o => o.Body).Where(b => b.Length > 0).ToList();
 
         var sb = new StringBuilder();
         sb.AppendLine($"<sessao id=\"{Esc(session.Id.Value)}\" inicio=\"{session.StartedAt.UtcDateTime:yyyy-MM-dd HH:mm}Z\" agente=\"{session.Agent}\">");
         List("Pedidos do usuário", prompts.Take(MaxPrompts).Select(p => Esc(Cut(p, 1_000))), prompts.Count - MaxPrompts);
         List("Arquivos alterados", files.Take(MaxFiles).Select(Esc), files.Count - MaxFiles);
         List("Comandos executados", commands.TakeLast(MaxCommands).Select(c => Esc(Cut(c, 200))), commands.Count - MaxCommands);
+        // Por último de propósito: se a sessão estourar o limite, o corte cai aqui e não nos pedidos do usuário.
+        List("Respostas finais do agente (contexto, podem estar erradas)", responses.TakeLast(MaxResponses).Select(r => Esc(Cut(r, 500))), responses.Count - MaxResponses);
         sb.Append("</sessao>");
 
         var text = sb.ToString();

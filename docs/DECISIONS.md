@@ -123,3 +123,7 @@ Registro curto do que foi decidido e por quê. Cada item pode ser revisto, mas c
     consolidação. Handoff já entregue só volta a valer se o texto mudou (completa a 16), e sessão parada há mais de 7 dias
     ganha página, mas não handoff.
 36. **O `Stop` também entrega o spool** (completa a 11), depois de o servidor responder, para uma sessão longa não segurar eventos.
+37. **A resposta final do agente entra na captura** (revê a 13). O `Stop` já traz `last_assistant_message`; sem ela a memória sabia o que foi
+    pedido, mas não como terminou. Fica curta (1.000 caracteres, uma linha), sem segredos reconhecidos, e rotulada como possivelmente errada.
+    Na consolidação é só contexto: sugestão do agente não vira decisão do usuário. `MEMORARIAS_CAPTURE_RESPONSES=0` desliga.
+38. **`PowerShell` conta como comando**, igual a `Bash`: no Windows o Claude Code tem as duas ferramentas.

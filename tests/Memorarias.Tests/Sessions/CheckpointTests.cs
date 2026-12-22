@@ -192,6 +192,22 @@ public class CheckpointTests : IDisposable
     }
 
     [Fact]
+    public async Task Resposta_do_agente_vai_marcada_no_pedido_de_consolidacao_e_pode_ser_desligada()
+    {
+        await Prompt("s1", "algo");
+        await _h.Ingest.ExecuteAsync(new HookEvent("Stop", "claude-code", "s1", _cwd, "r1", Response: "Fiz <isto>"));
+        var off = new IngestHookEvent(_h.Sessions, _h.Scopes, _h.EndSession, _h.Context, _h.Clock, new CaptureOptions(Responses: false));
+        await off.ExecuteAsync(new HookEvent("Stop", "claude-code", "s1", _cwd, "r2", Response: "não guardar"));
+
+        var block = Memorarias.Application.Consolidation.ConsolidationPrompt.SessionBlock(
+            await SessionOf("s1"), await _h.Sessions.GetObservationsAsync(SessionId.Parse("s1"), 100, default));
+
+        Assert.Contains("Respostas finais do agente (contexto, podem estar erradas):", block);
+        Assert.Contains("Fiz &lt;isto>", block);
+        Assert.DoesNotContain("não guardar", block);
+    }
+
+    [Fact]
     public async Task Session_end_depois_do_salvamento_atualiza_a_pagina_e_encerra()
     {
         await Prompt("s1", "um");

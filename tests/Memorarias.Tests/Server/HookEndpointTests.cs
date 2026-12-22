@@ -71,6 +71,28 @@ public sealed class HookEndpointTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Resposta_final_e_comando_powershell_chegam_a_pagina_sem_segredos()
+    {
+        await Send("UserPromptSubmit", Payload("s1", prompt: "rode os testes"));
+        await Send("PostToolUse", Payload("s1", tool: "PowerShell", input: new { command = "dotnet test" }));
+        await Send("Stop", JsonSerializer.Serialize(new
+        {
+            session_id = "s1",
+            cwd = _project,
+            last_assistant_message = "Tudo passou.\n\n## Resumo\nchave sk-abcdefghijklmnopqrstuvwxyz123456",
+        }));
+        await Send("SessionEnd", Payload("s1"));
+
+        var index = _app.Services.GetRequiredService<IMemoryIndex>();
+        var page = await index.GetAsync(Scope.ForProject("forte", "firc"), PagePath.Parse("sessions/s1.md"), default);
+        Assert.Contains("`dotnet test`", page!.Body);
+        Assert.Contains("- Tudo passou. ## Resumo", page.Body);
+        Assert.DoesNotContain("abcdefghijklmnop", page.Body);
+        var next = await Send("SessionStart", Payload("s2"));
+        Assert.Contains("Última resposta do agente (pode estar incompleta ou errada): Tudo passou.", next.GetProperty("additionalContext").GetString());
+    }
+
+    [Fact]
     public async Task Healthz_e_publico()
     {
         var response = await _client.GetAsync("/healthz");

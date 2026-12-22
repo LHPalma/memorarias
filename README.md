@@ -86,6 +86,14 @@ no app desktop não há `/exit`. O Claude Code só tem hooks por evento, então 
 `MEMORARIAS_CHECKPOINT_MINUTES` e `MEMORARIAS_IDLE_MINUTES` trocam esses tempos (`0` desliga; desligar o primeiro desliga os dois).
 Isso não chama o LLM: a consolidação continua sendo um comando seu. Não é preciso mudar os hooks em `settings.json`.
 
+### O que é guardado de cada sessão
+
+Pedidos do usuário, arquivos alterados, comandos (`Bash` e `PowerShell`) e a resposta final do agente em cada turno, até 1.000 caracteres.
+Os segredos reconhecidos são removidos antes de gravar. A resposta mostra à próxima sessão como a anterior terminou e é enviada ao LLM na consolidação;
+para não guardá-la, inicie o servidor com `MEMORARIAS_CAPTURE_RESPONSES=0`. Leituras, buscas e saídas de ferramenta nunca entram.
+
+Se você já tinha os hooks instalados no Windows, acrescente `|PowerShell` ao `matcher` do `PostToolUse` em `settings.json`.
+
 ### Como a wiki fica em disco
 
 ```
@@ -162,7 +170,7 @@ memorarias import-history --since 2026-06-01    # envia como eventos de sessão,
 memorarias consolidate --dry-run --limit 3      # só então o LLM extrai decisões, armadilhas e procedimentos
 ```
 
-Entram apenas os pedidos do usuário e as ferramentas que alteram arquivos ou rodam comandos, o mesmo que os hooks capturam
+Entram apenas os pedidos do usuário e as ferramentas que alteram arquivos ou rodam comandos
 (com os segredos removidos). Respostas, raciocínio, saídas de ferramenta e subagentes ficam de fora. Repetir o comando não duplica nada.
 A pasta de cada sessão decide o escopo (marcador, depois `scopes.map`, depois a raiz do git). `--dry-run` mostra o destino de cada sessão e `--only-mapped` traz só as pastas do `scopes.map`.
 
@@ -207,7 +215,7 @@ com `claude setup-token` e defina `CLAUDE_CODE_OAUTH_TOKEN` **só no terminal em
 Outros comandos: `memorarias search "texto"` e `memorarias reindex` (reconstrói o índice SQLite e os `_index.md`).
 Se o servidor estiver fora do ar, os hooks guardam os eventos num spool local (sem segredos) e entregam depois.
 
-Variáveis: `MEMORARIAS_HOME` (pasta de dados), `MEMORARIAS_PORT`, `MEMORARIAS_CHECKPOINT_MINUTES` e `MEMORARIAS_IDLE_MINUTES`.
+Variáveis: `MEMORARIAS_HOME` (pasta de dados), `MEMORARIAS_PORT`, `MEMORARIAS_CHECKPOINT_MINUTES`, `MEMORARIAS_IDLE_MINUTES` e `MEMORARIAS_CAPTURE_RESPONSES`.
 
 ## Desenvolvimento
 

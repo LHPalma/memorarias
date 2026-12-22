@@ -1,3 +1,4 @@
+using Memorarias.Application.Sessions;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
@@ -19,6 +20,7 @@ public static class ServerHost
         builder.Services.AddSingleton(AuthToken.LoadOrCreate(paths.AuthTokenFile));
 
         builder.Services.AddSingleton(SessionCheckpointOptions.Resolve());
+        builder.Services.AddSingleton(new CaptureOptions(Responses: Environment.GetEnvironmentVariable(MemorariasPaths.CaptureResponsesVariable) != "0"));
         builder.Services.AddHostedService<SessionCheckpointService>();
 
         // Hooks nunca esperam em fila: servidor saturado responde 429 e o agente segue a vida.

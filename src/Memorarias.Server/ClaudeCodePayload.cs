@@ -29,14 +29,15 @@ public static class ClaudeCodePayload
             At: Text(root, "timestamp") is { } stamp
                 && DateTimeOffset.TryParse(stamp, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AssumeUniversal, out var at)
                 ? at
-                : null);
+                : null,
+            Response: Text(root, "last_assistant_message"));
     }
 
     private static string? Target(string tool, JsonElement root, string? cwd)
     {
         if (!root.TryGetProperty("tool_input", out var input) || input.ValueKind != JsonValueKind.Object) return null;
 
-        if (tool.Equals("Bash", StringComparison.OrdinalIgnoreCase))
+        if (CapturePolicy.IsCommandTool(tool))
             return Text(input, "command");
 
         var path = Text(input, "file_path") ?? Text(input, "notebook_path") ?? Text(input, "path");

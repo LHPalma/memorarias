@@ -14,7 +14,11 @@ public sealed record HookEvent(
     string? Prompt = null,
     string? ToolName = null,
     string? ToolTarget = null,
-    DateTimeOffset? At = null);
+    DateTimeOffset? At = null,
+    string? Response = null);
+
+/// <param name="Responses">Guardar a resposta final do agente em cada turno (curta e sem segredos).</param>
+public sealed record CaptureOptions(bool Responses = true);
 
 public enum IngestOutcome
 {
@@ -34,7 +38,8 @@ public sealed class IngestHookEvent(
     IScopeResolver scopes,
     EndSession endSession,
     BuildSessionContext context,
-    TimeProvider clock)
+    TimeProvider clock,
+    CaptureOptions? capture = null)
 {
     public async Task<IngestResult> ExecuteAsync(HookEvent hook, CancellationToken ct = default)
     {
@@ -80,7 +85,8 @@ public sealed class IngestHookEvent(
             case "Stop":
                 {
                     await sessions.EnsureSessionAsync(sessionId, agent, scope, now, reopenIfEnded: false, ct);
-                    return await Record(hook, new Observation(sessionId, ObservationKind.AssistantStop, "Turno concluído", string.Empty, now), ct);
+                    var response = capture is { Responses: false } ? string.Empty : CapturePolicy.CleanResponse(hook.Response);
+                    return await Record(hook, new Observation(sessionId, ObservationKind.AssistantStop, "Turno concluído", response, now), ct);
                 }
 
             case "SessionEnd":

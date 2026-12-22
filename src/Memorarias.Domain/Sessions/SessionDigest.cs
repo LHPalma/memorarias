@@ -18,7 +18,7 @@ public static class SessionDigest
         var tools = observations.Where(o => o.Kind == ObservationKind.ToolUse).ToList();
         var files = tools.Where(o => CapturePolicy.IsFileTool(o.Title)).Select(o => o.Body)
             .Where(b => b.Length > 0).Distinct(StringComparer.Ordinal).ToList();
-        var commands = tools.Where(o => o.Title.Equals("Bash", StringComparison.OrdinalIgnoreCase)).Select(o => o.Body)
+        var commands = tools.Where(o => CapturePolicy.IsCommandTool(o.Title)).Select(o => o.Body)
             .Where(b => b.Length > 0).ToList();
 
         var sb = new StringBuilder();
@@ -28,6 +28,7 @@ public static class SessionDigest
         Section(sb, "O que foi pedido", prompts.Take(MaxPrompts).Select(p => FirstLine(p, 240)), prompts.Count - MaxPrompts);
         Section(sb, "Arquivos alterados", files.Take(MaxFiles).Select(f => $"`{f}`"), files.Count - MaxFiles);
         Section(sb, "Comandos executados", commands.TakeLast(MaxCommands).Select(c => $"`{c}`"), commands.Count - MaxCommands);
+        if (LastResponse(observations) is { } response) Section(sb, "Última resposta do agente", [response], 0);
         return sb.ToString().TrimEnd();
     }
 
@@ -47,8 +48,13 @@ public static class SessionDigest
         }
         if (files.Count > 0)
             sb.AppendLine("Arquivos alterados: " + string.Join(", ", files.TakeLast(8).Select(f => $"`{f}`")));
+        if (LastResponse(observations) is { } response)
+            sb.AppendLine("Última resposta do agente (pode estar incompleta ou errada): " + FirstLine(response, 400));
         return sb.ToString().TrimEnd();
     }
+
+    private static string? LastResponse(IReadOnlyList<Observation> observations) =>
+        observations.LastOrDefault(o => o.Kind == ObservationKind.AssistantStop && o.Body.Length > 0)?.Body;
 
     private static void Section(StringBuilder sb, string heading, IEnumerable<string> items, int omitted)
     {
