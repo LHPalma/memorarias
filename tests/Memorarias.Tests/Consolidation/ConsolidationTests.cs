@@ -408,4 +408,26 @@ public sealed class ConsolidationTests : IDisposable
             return "{\"pages\":[]}";
         }
     }
+
+    [Fact]
+    public void Bloco_de_sessao_longa_cabe_no_limite_sem_perder_o_fim()
+    {
+        var at = new DateTimeOffset(2026, 12, 20, 16, 0, 0, TimeSpan.Zero);
+        var session = new Session(SessionId.Parse("longa"), AgentKind.ClaudeCode, Scope.ForProject("forte", "firc"), at, at, null);
+        var observations = Enumerable.Range(1, 200).SelectMany(i => new[]
+        {
+            new Observation(session.Id, ObservationKind.UserPrompt, "Pedido", $"pedido {i:000} " + new string('p', 900), at),
+            new Observation(session.Id, ObservationKind.ToolUse, "Edit", $"src/pasta/com/nome/comprido/arquivo{i:000}.cs", at),
+            new Observation(session.Id, ObservationKind.ToolUse, "Bash", $"comando {i:000} " + new string('c', 250), at),
+        }).ToList();
+
+        var block = ConsolidationPrompt.SessionBlock(session, observations);
+
+        Assert.True(block.Length <= ConsolidationPrompt.MaxSessionChars);
+        Assert.Contains("pedido 001", block);
+        Assert.Contains("pedido 200", block);
+        Assert.Contains("arquivo200.cs", block);
+        Assert.Contains("comando 200", block);
+        Assert.DoesNotContain("[truncado]", block);
+    }
 }

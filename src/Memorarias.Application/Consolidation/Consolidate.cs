@@ -81,7 +81,7 @@ public sealed class Consolidate(ISessionStore sessions, IMemoryIndex index, Writ
 
         foreach (var session in candidates)
         {
-            var observations = await sessions.GetObservationsAsync(session.Id, 1_000, ct);
+            var observations = await sessions.GetObservationsAsync(session.Id, SessionDigest.MaxObservations, ct);
             // Sessão sem trabalho real não tem o que consolidar: só marcamos como vista.
             if (!observations.Any(o => o.Kind is ObservationKind.UserPrompt or ObservationKind.ToolUse)) { empty.Add(session.Id); continue; }
 

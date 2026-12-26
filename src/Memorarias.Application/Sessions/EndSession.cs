@@ -12,14 +12,12 @@ namespace Memorarias.Application.Sessions;
 /// </summary>
 public sealed class EndSession(ISessionStore sessions, WritePage pages, TimeProvider clock)
 {
-    private const int MaxObservations = 1_000;
-
     public async Task<bool> ExecuteAsync(SessionId id, CancellationToken ct = default)
     {
         var session = await sessions.GetSessionAsync(id, ct);
         if (session is null || session.IsEnded) return false;
 
-        var observations = await sessions.GetObservationsAsync(id, MaxObservations, ct);
+        var observations = await sessions.GetObservationsAsync(id, SessionDigest.MaxObservations, ct);
         // Sessão sem trabalho real (só abriu e fechou) não vale uma página nem um handoff.
         if (!observations.Any(o => o.Kind is ObservationKind.UserPrompt or ObservationKind.ToolUse))
             return await sessions.CompleteSessionAsync(id, clock.GetUtcNow(), string.Empty, ct);

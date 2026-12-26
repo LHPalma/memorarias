@@ -17,6 +17,7 @@ public interface ISessionStore
     /// <summary>Grava a observação. Devolve false se a chave de idempotência já foi usada (reenvio).</summary>
     Task<bool> RecordObservationAsync(string idempotencyKey, Observation observation, CancellationToken ct);
 
+    /// <summary>Em ordem cronológica. Acima do limite, ficam as mais recentes.</summary>
     Task<IReadOnlyList<Observation>> GetObservationsAsync(SessionId id, int limit, CancellationToken ct);
 
     /// <summary>
