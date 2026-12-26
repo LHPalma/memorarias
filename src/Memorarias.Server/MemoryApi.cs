@@ -49,6 +49,16 @@ public static class MemoryApi
     private static bool IsReserved(PagePath path) =>
         path.IsGenerated || ReservedPrefixes.Any(prefix => path.Value.StartsWith(prefix, StringComparison.OrdinalIgnoreCase));
 
+    /// <summary>Travas de escrita comuns à API local e ao MCP remoto. Devolve null quando pode gravar.</summary>
+    internal static string? WriteProblem(Scope scope, PagePath path)
+    {
+        if (IsReserved(path)) return "sessions/, _index.md e _log.md são gerados pelo sistema e não aceitam escrita manual";
+        // O perfil global só recebe preferências ("profile/..."): conhecimento de projeto não vaza para todos os projetos.
+        return scope.Kind == ScopeKind.Global && !path.Value.StartsWith("profile/", StringComparison.OrdinalIgnoreCase)
+            ? "no escopo global só é possível escrever em profile/"
+            : null;
+    }
+
     public static IEndpointRouteBuilder MapMemoryApi(this IEndpointRouteBuilder app)
     {
         var api = app.MapGroup("/api").RequireRateLimiting(HookEndpoints.RateLimitPolicy).RequireToken();
@@ -125,11 +135,7 @@ public static class MemoryApi
         {
             if (!TryScope(request.Scope, request.Cwd, scopes, out var scope, out var error)) return Results.BadRequest(new { error });
             if (!PagePath.TryParse(request.Path, out var path, out var pathError)) return Results.BadRequest(new { error = pathError });
-            if (IsReserved(path))
-                return Results.BadRequest(new { error = "sessions/, _index.md e _log.md são gerados pelo sistema e não aceitam escrita manual" });
-            // O perfil global só recebe preferências ("profile/..."): conhecimento de projeto não vaza para todos os projetos.
-            if (scope.Kind == ScopeKind.Global && !path.Value.StartsWith("profile/", StringComparison.OrdinalIgnoreCase))
-                return Results.BadRequest(new { error = "no escopo global só é possível escrever em profile/" });
+            if (WriteProblem(scope, path) is { } problem) return Results.BadRequest(new { error = problem });
 
             var result = await write.ExecuteAsync(new WritePageCommand(scope, request.Path, request.Title, request.Body, request.Tags), ct);
             return Results.Json(new { scope = scope.ToString(), path = result.Path.Value, version = result.Version, changed = result.Changed });
@@ -155,10 +161,7 @@ public static class MemoryApi
             }
 
             if (!PagePath.TryParse(request.Path, out var path, out var pathError)) return Results.BadRequest(new { error = pathError });
-            if (IsReserved(path))
-                return Results.BadRequest(new { error = "sessions/, _index.md e _log.md são gerados pelo sistema e não aceitam escrita manual" });
-            if (scope.Kind == ScopeKind.Global && !path.Value.StartsWith("profile/", StringComparison.OrdinalIgnoreCase))
-                return Results.BadRequest(new { error = "no escopo global só é possível escrever em profile/" });
+            if (WriteProblem(scope, path) is { } problem) return Results.BadRequest(new { error = problem });
 
             var result = await write.ExecuteAsync(new WritePageCommand(scope, request.Path, request.Title, request.Body, request.Tags), ct);
             return Results.Json(new { scope = scope.ToString(), path = result.Path.Value, version = result.Version, changed = result.Changed });
