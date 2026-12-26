@@ -127,17 +127,18 @@ public sealed class SqliteMemoryIndex(SqliteDatabase database) : IMemoryIndex
         command.CommandText = """
             SELECT p.path, p.title,
                    snippet(pages_fts, 1, '[', ']', '…', 16) AS snippet,
-                   bm25(pages_fts, 5.0, 1.0, 2.0) AS score
+                   bm25(pages_fts, 5.0, 1.0, 2.0) AS score,
+                   p.workspace, p.category, p.project
             FROM pages_fts
             JOIN pages p ON p.id = pages_fts.rowid
-            WHERE pages_fts MATCH $match AND p.workspace = $w AND p.category = $c AND p.project = $p
+            WHERE pages_fts MATCH $match AND ($w IS NULL OR (p.workspace = $w AND p.category = $c AND p.project = $p))
             ORDER BY score
             LIMIT $limit
             """;
         command.Parameters.AddWithValue("$match", match);
-        command.Parameters.AddWithValue("$w", query.Scope.Workspace);
-        command.Parameters.AddWithValue("$c", query.Scope.Category.DirectoryName());
-        command.Parameters.AddWithValue("$p", query.Scope.Project);
+        command.Parameters.AddWithValue("$w", (object?)query.Scope?.Workspace ?? DBNull.Value);
+        command.Parameters.AddWithValue("$c", (object?)query.Scope?.Category.DirectoryName() ?? DBNull.Value);
+        command.Parameters.AddWithValue("$p", (object?)query.Scope?.Project ?? DBNull.Value);
         command.Parameters.AddWithValue("$limit", Math.Clamp(query.Limit, 1, 100));
 
         var hits = new List<SearchHit>();
@@ -145,7 +146,7 @@ public sealed class SqliteMemoryIndex(SqliteDatabase database) : IMemoryIndex
         while (reader.Read())
         {
             hits.Add(new SearchHit(
-                query.Scope,
+                query.Scope ?? ReadScope(reader, 4),
                 PagePath.Parse(reader.GetString(0)),
                 reader.GetString(1),
                 reader.GetString(2),
@@ -180,6 +181,22 @@ public sealed class SqliteMemoryIndex(SqliteDatabase database) : IMemoryIndex
         return Task.FromResult<IReadOnlyList<PageSummary>>(pages);
     }
 
+    public Task<IReadOnlyList<ScopeSummary>> ListScopesAsync(CancellationToken ct)
+    {
+        using var connection = database.OpenReader();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT workspace, category, project, COUNT(*) FROM pages
+            GROUP BY workspace, category, project
+            ORDER BY workspace, category, project
+            """;
+
+        var scopes = new List<ScopeSummary>();
+        using var reader = command.ExecuteReader();
+        while (reader.Read()) scopes.Add(new ScopeSummary(ReadScope(reader, 0), reader.GetInt32(3)));
+        return Task.FromResult<IReadOnlyList<ScopeSummary>>(scopes);
+    }
+
     public Task ResetAsync(CancellationToken ct) =>
         database.WriteAsync((connection, transaction) =>
         {
@@ -211,6 +228,13 @@ public sealed class SqliteMemoryIndex(SqliteDatabase database) : IMemoryIndex
             if (current.Length >= 2) terms.Add($"\"{current}\"*");
             current.Clear();
         }
+    }
+
+    /// <summary>Lê workspace, category e project a partir da coluna <paramref name="first"/>.</summary>
+    private static Scope ReadScope(SqliteDataReader reader, int first)
+    {
+        ScopeCategories.TryParse(reader.GetString(first + 1), out var category);
+        return Scope.FromDirectories(reader.GetString(first), category, reader.GetString(first + 2));
     }
 
     private static void Bind(SqliteCommand command, Page page)

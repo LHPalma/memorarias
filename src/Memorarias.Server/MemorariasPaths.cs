@@ -14,6 +14,7 @@ public sealed record MemorariasPaths(string Home)
     public string Database => Path.Combine(Home, "db", "memory.sqlite");
     public string ScopeMapFile => Path.Combine(Home, "scopes.map");
     public string AuthTokenFile => Path.Combine(Home, "auth-token");
+    public string RemoteAuthFile => Path.Combine(Home, "remote-auth.json");
     public string SpoolDirectory => Path.Combine(Home, "spool");
 
     public static MemorariasPaths Resolve(Func<string, string?>? environment = null)

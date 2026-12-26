@@ -23,7 +23,7 @@ src/
   Memorarias.Infrastructure.Llm     clientes de LLM (CLI do Claude Code e API da Anthropic)
   Memorarias.Infrastructure.Sqlite  índice, writer único, FTS5
   Memorarias.Server                 servidor local (ASP.NET) com /hook, composition root e autenticação
-  Memorarias.Cli                    comando `memorarias` (dotnet tool): serve, hook, mcp, consolidate, import-claude, import-history, snapshot-docs, init, search, reindex, migrate-layout
+  Memorarias.Cli                    comando `memorarias` (dotnet tool): serve, hook, mcp, remote, consolidate, import-claude, import-history, snapshot-docs, init, search, reindex, migrate-layout
 tests/Memorarias.Tests
 docs/DECISIONS.md
 ```
@@ -39,6 +39,7 @@ Pronto e testado (Windows e Linux no CI):
 - Servidor local autenticado (`/hook`, `/hook/batch`, `/api/*`) e CLI com spool offline.
 - Servidor MCP (`memorarias mcp`, stdio): o agente busca, lê, lista e grava notas (`memory_search`,
   `memory_read_page`, `memory_list_pages`, `memory_write_page`).
+- MCP remoto opcional (`/mcp` por HTTP com login OAuth), para usar a memória em qualquer chat do Claude; desligado por padrão.
 
 - Consolidação com LLM (`memorarias consolidate`): lê as sessões encerradas e grava decisões, armadilhas,
   procedimentos e conceitos como páginas da wiki, com a lista das sessões de origem.
@@ -115,6 +116,34 @@ claude mcp add memorarias -- memorarias mcp
 
 O projeto vem da pasta onde o agente está rodando, não do que o modelo diz. Gravar no perfil global só é
 aceito para caminhos em `profile/`, e o texto que volta das ferramentas é histórico a confirmar, nunca ordem.
+
+### Em todos os chats do Claude (MCP remoto)
+
+O app do Claude só conecta em um endereço público, em HTTPS na porta 443, e a conexão parte da nuvem da Anthropic. O `serve` abre
+para isso uma segunda porta local, que só tem o `/mcp` e o login; `/hook` e `/api` não existem nela. Quem a publica é um túnel seu.
+
+```bash
+memorarias remote code                                  # gera o código de acesso (aparece uma vez só; guarde no gerenciador de senhas)
+tailscale funnel --bg 47475                             # um túnel com endereço fixo; ele mostra o https://...ts.net
+export MEMORARIAS_PUBLIC_URL=https://SEU-ENDERECO       # PowerShell: $env:MEMORARIAS_PUBLIC_URL = "https://SEU-ENDERECO"
+memorarias serve                                        # reinicie o servidor com a variável definida
+```
+
+Serve qualquer túnel que entregue HTTPS em um endereço fixo (o Cloudflare Tunnel com domínio próprio, por exemplo). **Aponte para a 47475,
+nunca para a 47474.** Depois, no Claude, adicione um conector personalizado com `https://SEU-ENDERECO/mcp` e digite o código de acesso na
+página que abrir. Os chats só alcançam a memória com o computador ligado e o servidor e o túnel no ar.
+
+| Variável (no ambiente do `serve`) | Para quê |
+| - | - |
+| `MEMORARIAS_PUBLIC_URL` | endereço público, sem caminho; sem ela o remoto não existe |
+| `MEMORARIAS_REMOTE_PORT` | porta local do túnel (padrão 47475) |
+| `MEMORARIAS_REMOTE_WRITE=on` | liga o `memory_write_page`; o padrão é só leitura |
+
+- Um chat não tem pasta de trabalho, então as ferramentas recebem o escopo (`financarias`, `pessoal/areas/rugby` ou `global`), e há o
+  `memory_list_scopes` para descobri-los. Sem escopo, `memory_search` procura em todos, só pela busca textual.
+- Quem entra lê **a wiki inteira**, de todos os workspaces, inclusive o perfil global. O que o chat lê passa pela nuvem da Anthropic.
+- O código aceita um login novo; cada conexão se renova sozinha e cai após 60 dias sem uso. `memorarias remote status` lista as conexões e
+  `memorarias remote revoke` derruba todas na hora. Suspeitou do código? Rode `remote code` e depois `remote revoke`.
 
 Consolidação (depois de algumas sessões):
 

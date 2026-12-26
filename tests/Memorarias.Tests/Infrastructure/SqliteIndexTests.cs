@@ -75,6 +75,22 @@ public class SqliteIndexTests : IDisposable
     }
 
     [Fact]
+    public async Task Sem_escopo_busca_em_todos_e_a_lista_de_escopos_conta_as_paginas()
+    {
+        var rugby = Scope.ForProject("pessoal", "rugby", ScopeCategory.Areas);
+        await _index.UpsertAsync(Make(Firc, "a.md", "A", "sqlite"), default);
+        await _index.UpsertAsync(Make(Firc, "b.md", "B", "outro"), default);
+        await _index.UpsertAsync(Make(rugby, "c.md", "C", "sqlite"), default);
+        await _index.UpsertAsync(Make(Scope.Global, "profile/d.md", "D", "sqlite"), default);
+
+        var hits = await _index.SearchAsync(new SearchQuery("sqlite", Scope: null), default);
+        var scopes = await _index.ListScopesAsync(default);
+
+        Assert.Equal(new HashSet<Scope> { Firc, rugby, Scope.Global }, hits.Select(h => h.Scope).ToHashSet());
+        Assert.Equal([new ScopeSummary(Scope.Global, 1), new ScopeSummary(Firc, 2), new ScopeSummary(rugby, 1)], scopes);
+    }
+
+    [Fact]
     public async Task Busca_respeita_o_escopo()
     {
         await _index.UpsertAsync(Make(Firc, "a.md", "Arquitetura", "sqlite"), default);
