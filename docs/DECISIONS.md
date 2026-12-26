@@ -125,3 +125,18 @@ Registro curto do que foi decidido e por quê. Cada item pode ser revisto, mas c
     A decisão de manter ligado por padrão fica para depois dessa avaliação. A ferramenta .NET passou a levar as bibliotecas nativas
     do ONNX Runtime (as de Android, iOS e musl são cortadas no empacotamento).
 
+35. **MCP remoto opcional, em um segundo aplicativo.** Para usar a memória nos chats do Claude (que conectam a partir da nuvem), o `serve`
+    sobe um segundo aplicativo web no mesmo processo, em outra porta de 127.0.0.1, só com `/mcp` (Streamable HTTP, sem sessão) e o OAuth.
+    O túnel aponta para ele, então `/hook` e `/api` não podem ser expostos por engano; os casos de uso são os mesmos objetos, e o
+    writer único continua valendo. Só existe com `MEMORARIAS_PUBLIC_URL`, e nasce só leitura (`MEMORARIAS_REMOTE_WRITE=on` liga a escrita).
+    Toda rota exige token, exceto as marcadas como públicas. Se a porta do remoto falhar, a memória local sobe assim mesmo.
+
+36. **OAuth próprio e mínimo, para um usuário.** O Claude pede OAuth (cabeçalho fixo ainda é beta restrito). Em vez de um provedor
+    externo, há um servidor de autorização pequeno: metadados, registro dinâmico, código com PKCE S256 e refresh com rotação. Os retornos
+    aceitos são fixos (os do Claude), então o registro não grava nada e não vira porta para encher o disco. O login é um código aleatório de
+    100 bits gerado por `remote code`. Em `remote-auth.json` ficam só hashes; ele é relido a cada chamada, o que faz o `remote revoke`
+    valer na hora. Um refresh token já trocado vale por mais um minuto (resposta perdida); depois disso, reapresentá-lo derruba a conexão.
+
+37. **No remoto, o escopo é argumento.** Exceção à decisão 20: um chat não tem `cwd`. O modelo informa o escopo, mas só entre os que já
+    existem, então um erro de digitação vira erro, não projeto novo. A busca em todos os escopos é só textual: os cortes da semântica
+    foram calibrados dentro de um escopo, e a fusão por posição não ordena bem resultados de escopos diferentes.
