@@ -11,6 +11,12 @@ public sealed class ReadPage(IMemoryIndex index)
         index.GetAsync(scope, PagePath.Parse(path), ct);
 }
 
+/// <summary>Lista os escopos que têm páginas. Serve a quem não tem uma pasta de trabalho para deduzir o projeto.</summary>
+public sealed class ListScopes(IMemoryIndex index)
+{
+    public Task<IReadOnlyList<ScopeSummary>> ExecuteAsync(CancellationToken ct = default) => index.ListScopesAsync(ct);
+}
+
 /// <summary>Lista páginas de um escopo por prefixo de caminho (ex.: <c>decisions/</c>).</summary>
 public sealed class ListPages(IMemoryIndex index)
 {

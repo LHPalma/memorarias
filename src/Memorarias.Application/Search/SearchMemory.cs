@@ -39,6 +39,16 @@ public sealed class SearchMemory(
         return new SearchResult(projectHits, globalHits, notes.Count == 0 ? null : [.. notes.Distinct()]);
     }
 
+    /// <summary>
+    /// Busca em todos os escopos de uma vez, só textual: as notas do FTS5 são comparáveis entre escopos, mas os cortes da busca
+    /// semântica foram calibrados dentro de um escopo e a fusão por posição não ordena bem resultados de escopos diferentes.
+    /// </summary>
+    public async Task<IReadOnlyList<SearchHit>> ExecuteEverywhereAsync(string text, int limit = 10, CancellationToken ct = default)
+    {
+        var query = Sanitizer.Clean(text, MaxQueryLength).Trim();
+        return query.Length == 0 ? [] : await index.SearchAsync(new SearchQuery(query, Scope: null, limit), ct);
+    }
+
     private async Task<float[]?> TryEmbedQueryAsync(string query, List<string> notes, CancellationToken ct)
     {
         if (embedder is not { IsEnabled: true } || vectors is null) return null;

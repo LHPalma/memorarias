@@ -22,6 +22,7 @@ public static class DependencyInjection
         services.AddSingleton<SearchMemory>();
         services.AddSingleton<ReadPage>();
         services.AddSingleton<ListPages>();
+        services.AddSingleton<ListScopes>();
         services.AddSingleton<Reindex>();
         services.AddSingleton<RebuildIndexes>();
         services.AddSingleton<EndSession>();
