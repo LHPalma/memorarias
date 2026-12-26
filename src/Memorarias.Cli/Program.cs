@@ -1,11 +1,14 @@
 using System.Text;
+using System.Text.Json;
 using Memorarias.Application.Abstractions;
 using Memorarias.Application.Consolidation;
 using Memorarias.Application.Indexing;
 using Memorarias.Application.Search;
+using Memorarias.Application.Search.Semantic;
 using Memorarias.Cli;
 using Memorarias.Cli.Import;
 using Memorarias.Domain.Scopes;
+using Memorarias.Infrastructure.Embeddings;
 using Memorarias.Infrastructure.Wiki;
 using Memorarias.Infrastructure.Wiki.Scoping;
 using Memorarias.Server;
@@ -37,6 +40,7 @@ try
         "migrate-layout" => await Commands.MigrateLayoutAsync(paths, options),
         "snapshot-docs" => await Commands.SnapshotDocsAsync(paths, options),
         "search" => await Commands.SearchAsync(paths, options),
+        "semantic" => await Commands.SemanticAsync(paths, options),
         _ => Commands.Help(),
     };
 }
@@ -71,6 +75,10 @@ internal static class Commands
                                            copia os documentos do repositório (SRS, ADRs) para <escopo>/raw/<nome>/, fora da busca e do
                                            contexto, com a origem e o commit. É um espelho. Pare o servidor antes
               search "texto" [--cwd PASTA] busca no projeto da pasta e no perfil global
+              semantic download|sync|status|explain "consulta"
+                                           busca semântica (opcional, desligada por padrão): `download` baixa o modelo local (~490 MB),
+                                           `sync` calcula os vetores que faltam e `status` mostra o estado. Para ligar, defina
+                                           MEMORARIAS_SEMANTIC=on no ambiente do servidor e reinicie `serve`
               reindex                      reconstrói o índice SQLite a partir da wiki e atualiza os _index.md
               migrate-layout [--map ARQUIVO] [--dry-run]
                                            move as pastas antigas (workspace/projeto) para workspace/projetos|areas/projeto;
@@ -397,6 +405,9 @@ internal static class Commands
         }
     }
 
+    public static async Task<int> SemanticAsync(MemorariasPaths paths, Args options) =>
+        await SemanticCommands.RunAsync(paths, options);
+
     public static async Task<int> SearchAsync(MemorariasPaths paths, Args options)
     {
         var text = string.Join(' ', options.Positional);
@@ -408,12 +419,128 @@ internal static class Commands
 
         Print($"Projeto {scope}", result.ProjectHits);
         Print("Perfil global", result.GlobalHits);
+        foreach (var note in result.Notes ?? []) Console.Error.WriteLine($"aviso: {note}");
         return 0;
 
         static void Print(string title, IReadOnlyList<SearchHit> hits)
         {
             Console.WriteLine($"{title}: {hits.Count} resultado(s)");
             foreach (var hit in hits) Console.WriteLine($"  {hit.Path}  {hit.Title}\n    {hit.Snippet.ReplaceLineEndings(" ")}");
+        }
+    }
+}
+
+internal static class SemanticCommands
+{
+    public static async Task<int> RunAsync(MemorariasPaths paths, Args options)
+    {
+        var config = SemanticConfig.Read(Environment.GetEnvironmentVariable, paths.Home);
+        switch (options.Positional.FirstOrDefault()?.ToLowerInvariant())
+        {
+            case "download":
+                using (var http = new HttpClient { Timeout = Timeout.InfiniteTimeSpan })
+                    await new ModelDownloader(http).DownloadAsync(config.ModelDirectory, message => Console.Error.WriteLine(message));
+                Console.WriteLine($"Modelo pronto em {config.ModelDirectory}.");
+                Console.WriteLine(config.Enabled
+                    ? "Rode `memorarias semantic sync` para calcular os vetores."
+                    : "Para ligar: defina MEMORARIAS_SEMANTIC=on no ambiente do servidor, reinicie `memorarias serve` e rode `memorarias semantic sync`.");
+                return 0;
+
+            case "status":
+                return await StatusAsync(paths);
+
+            case "sync":
+                return await SyncAsync(paths);
+
+            case "explain":
+                return await ExplainAsync(paths, options);
+
+            default:
+                Console.Error.WriteLine("uso: memorarias semantic download|sync|status|explain \"consulta\" [--cwd PASTA]");
+                return 2;
+        }
+    }
+
+    /// <summary>
+    /// Mostra a nota (cosseno) de cada página para a consulta, sem cortes, e marca as que passariam nos cortes atuais.
+    /// Serve para ajustar MEMORARIAS_SEMANTIC_MIN e MEMORARIAS_SEMANTIC_MARGIN olhando a sua própria wiki.
+    /// </summary>
+    private static async Task<int> ExplainAsync(MemorariasPaths paths, Args options)
+    {
+        var text = string.Join(' ', options.Positional.Skip(1));
+        if (text.Length == 0) { Console.Error.WriteLine("uso: memorarias semantic explain \"consulta\" [--cwd PASTA]"); return 2; }
+
+        await using var services = new ServiceCollection().AddMemorarias(paths).BuildServiceProvider();
+        var embedder = services.GetRequiredService<IEmbedder>();
+        if (!embedder.IsEnabled) { Console.Error.WriteLine("A busca semântica está desligada (defina MEMORARIAS_SEMANTIC=on)."); return 2; }
+
+        var settings = services.GetRequiredService<SemanticSettings>();
+        var vectors = services.GetRequiredService<IVectorIndex>();
+        var scope = services.GetRequiredService<IScopeResolver>().Resolve(options.Option("cwd") ?? Directory.GetCurrentDirectory());
+        float[] query;
+        try { query = await embedder.EmbedAsync(text, EmbeddingKind.Query); }
+        catch (EmbedderUnavailableException ex) { Console.Error.WriteLine(ex.Message); return 2; }
+
+        Console.WriteLine($"Cortes: nota mínima {settings.MinScore:0.000}; no máximo {settings.RelativeMargin:0.000} abaixo da melhor; z mínimo {settings.MinZScore:0.0} (só em escopos com {settings.MinPagesForZScore}+ páginas).");
+        foreach (var target in new[] { scope, Memorarias.Domain.Scopes.Scope.Global })
+        {
+            var nearest = await vectors.NearestAsync(target, embedder.ModelId, query, 10, CancellationToken.None);
+            var kept = settings.Filter(nearest).Select(hit => hit.Path.Value).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            Console.WriteLine($"{target}: {nearest.Count} página(s) com vetor, nota média {nearest.Mean:0.000} (desvio {nearest.StdDev:0.000})");
+            foreach (var hit in nearest.Hits)
+                Console.WriteLine($"  {hit.Score:0.000}  z={SemanticSettings.ZScore(hit.Score, nearest),5:0.0}  {(kept.Contains(hit.Path.Value) ? "entra" : "fora ")}  {hit.Path}  {hit.Title}");
+        }
+        return 0;
+    }
+
+    private static ServerClient Client(MemorariasPaths paths, out HttpClient http)
+    {
+        http = new HttpClient { Timeout = Timeout.InfiniteTimeSpan, BaseAddress = new Uri($"http://127.0.0.1:{MemorariasPaths.ResolvePort()}") };
+        return new ServerClient(http, paths, TimeSpan.FromMinutes(30));
+    }
+
+    private static async Task<int> StatusAsync(MemorariasPaths paths)
+    {
+        var server = Client(paths, out var http);
+        using (http)
+        {
+            var status = await server.PostAsync<JsonElement>("/api/semantic/status", new { }, CancellationToken.None);
+            Console.WriteLine(status.GetProperty("enabled").GetBoolean()
+                ? $"Busca semântica: ligada (modelo {status.GetProperty("model").GetString()}, piso {status.GetProperty("minScore").GetDouble():0.00}, margem {status.GetProperty("margin").GetDouble():0.00})"
+                : "Busca semântica: desligada (defina MEMORARIAS_SEMANTIC=on no ambiente do servidor e reinicie)");
+            Console.WriteLine($"Pasta do modelo: {status.GetProperty("modelDirectory").GetString()}");
+            Console.WriteLine($"Páginas com vetores: {status.GetProperty("pagesWithVectors").GetInt32()} de {status.GetProperty("pages").GetInt32()} ({status.GetProperty("chunks").GetInt32()} trechos)");
+            if (status.TryGetProperty("lastError", out var error) && error.ValueKind == JsonValueKind.String)
+                Console.WriteLine($"Último erro: {error.GetString()}");
+        }
+        return 0;
+    }
+
+    private static async Task<int> SyncAsync(MemorariasPaths paths)
+    {
+        var server = Client(paths, out var http);
+        using (http)
+        {
+            var total = 0;
+            while (true)
+            {
+                var result = await server.PostAsync<JsonElement>("/api/semantic/sync", new { }, CancellationToken.None);
+                if (!result.GetProperty("enabled").GetBoolean())
+                {
+                    Console.Error.WriteLine("A busca semântica está desligada no servidor (defina MEMORARIAS_SEMANTIC=on e reinicie `serve`).");
+                    return 2;
+                }
+
+                var embedded = result.GetProperty("pagesEmbedded").GetInt32();
+                total += embedded;
+                var stats = result.GetProperty("stats");
+                Console.Error.WriteLine($"{stats.GetProperty("pagesWithVectors").GetInt32()} de {stats.GetProperty("pages").GetInt32()} páginas com vetores");
+                if (embedded == 0)
+                {
+                    Console.WriteLine($"Pronto: {total} página(s) calculada(s) agora; {result.GetProperty("pruned").GetInt32()} trecho(s) antigo(s) removido(s).");
+                    return 0;
+                }
+            }
         }
     }
 }

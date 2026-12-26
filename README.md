@@ -43,6 +43,8 @@ Pronto e testado (Windows e Linux no CI):
 - Consolidação com LLM (`memorarias consolidate`): lê as sessões encerradas e grava decisões, armadilhas,
   procedimentos e conceitos como páginas da wiki, com a lista das sessões de origem.
 
+- Busca semântica opcional e local (`memorarias semantic`), fundida com o FTS5; desligada por padrão.
+
 Próximos passos:
 sincronização (Obsidian, Drive, Notion) e outros agentes além do Claude Code.
 
@@ -177,6 +179,33 @@ O modelo só pode gravar em `concepts/`, `decisions/`, `gotchas/` e `procedures/
 3. Se ainda assim não passar, o relatório mostra `ATENÇÃO: ... descartado` e o comando sai com código 1.
 
 Limite de páginas por rodada, caminho repetido e escopo inválido não são reenviados.
+
+### Busca semântica (opcional)
+
+A busca padrão é textual (FTS5): ela só acha o que tem as palavras da consulta. A busca semântica acrescenta páginas que falam do
+mesmo assunto com outras palavras (procurar "ORM" acha a página que só diz "migrations"). Vem **desligada**, e quando ligada roda
+**toda na sua máquina**: nenhum texto da wiki sai dela. A única rede usada é o download do modelo, que você manda fazer.
+
+```
+memorarias semantic download     # baixa o modelo multilingual-e5-small em ONNX (~490 MB, licença MIT) para ~/.memorarias/models
+# defina MEMORARIAS_SEMANTIC=on no ambiente do servidor e reinicie `memorarias serve`
+memorarias semantic sync         # calcula os vetores que faltam (o servidor também faz isso sozinho, em segundo plano)
+memorarias semantic status       # quantas páginas já têm vetores
+memorarias semantic explain "consulta" --cwd PASTA   # nota de cada página para a consulta, com e sem os cortes
+```
+
+Como funciona: cada página vira até 12 trechos de ~1.200 caracteres (com o título), e cada trecho vira um vetor de 384 números,
+guardado no mesmo SQLite (tabela `page_vectors`, presa ao hash do conteúdo, então `reindex` não refaz o cálculo). A consulta vira um
+vetor e a lista das páginas mais parecidas é **fundida** com a lista do FTS5 por Reciprocal Rank Fusion; quem aparece nas duas sobe.
+`raw/` continua fora do índice, inclusive do semântico. Se o modelo não estiver instalado ou falhar, a busca textual segue
+funcionando e o resultado traz um aviso.
+
+Os modelos desta família dão notas altas e coladas até para textos sem relação, então um resultado só vetorial entra se passar em
+três cortes: nota mínima (`MEMORARIAS_SEMANTIC_MIN`, padrão 0,82), distância máxima até a melhor nota (`MEMORARIAS_SEMANTIC_MARGIN`,
+padrão 0,04) e, em escopos com 30 páginas ou mais, estar 2 desvios-padrão acima da média das notas do escopo. Esses números vieram
+de amostras pequenas: use `semantic explain` na sua wiki antes de confiar neles. A pasta do modelo pode ser trocada com
+`MEMORARIAS_EMBED_MODEL_DIR`. Cada passagem leva ~50 ms em CPU; a primeira sincronização de uma wiki com centenas de páginas leva
+alguns minutos, e depois só o que mudou é recalculado.
 
 ### Autenticação do LLM
 

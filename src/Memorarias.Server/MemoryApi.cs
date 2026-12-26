@@ -3,6 +3,7 @@ using Memorarias.Application.Consolidation;
 using Memorarias.Application.Indexing;
 using Memorarias.Application.Pages;
 using Memorarias.Application.Search;
+using Memorarias.Application.Search.Semantic;
 using Memorarias.Domain.Pages;
 using Memorarias.Domain.Scopes;
 using Memorarias.Domain.Security;
@@ -14,6 +15,8 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Memorarias.Server;
 
 public sealed record SearchRequest(string Query, string? Cwd = null, int? Limit = null);
+
+public sealed record SemanticSyncRequest(int? MaxPages = null);
 
 public sealed record PageRequest(string Path, string? Scope = null, string? Cwd = null);
 
@@ -55,7 +58,47 @@ public static class MemoryApi
             if (string.IsNullOrWhiteSpace(request.Query)) return Results.BadRequest(new { error = "consulta vazia" });
             var scope = scopes.Resolve(request.Cwd);
             var result = await search.ExecuteAsync(request.Query, scope, Math.Clamp(request.Limit ?? 8, 1, 25), ct);
-            return Results.Json(new { scope = scope.ToString(), project = result.ProjectHits.Select(Hit), global = result.GlobalHits.Select(Hit) });
+            return Results.Json(new { scope = scope.ToString(), project = result.ProjectHits.Select(Hit), global = result.GlobalHits.Select(Hit), notes = result.Notes ?? [] });
+        });
+
+        // Busca semântica: estado e sincronização dos vetores. Rotina do usuário (CLI), fora do MCP.
+        api.MapPost("/semantic/status", async (SemanticConfig config, IEmbedder embedder, SemanticIndexer indexer, SemanticSyncState state, CancellationToken ct) =>
+        {
+            var stats = await indexer.StatsAsync(ct);
+            return Results.Json(new
+            {
+                enabled = embedder.IsEnabled,
+                model = embedder.ModelId,
+                modelDirectory = config.ModelDirectory,
+                minScore = config.Settings.MinScore,
+                margin = config.Settings.RelativeMargin,
+                pages = stats.Pages,
+                pagesWithVectors = stats.PagesWithVectors,
+                chunks = stats.Chunks,
+                lastSyncAt = state.LastSyncAt,
+                lastError = state.LastError,
+            });
+        });
+
+        api.MapPost("/semantic/sync", async (SemanticSyncRequest request, SemanticIndexer indexer, SemanticSyncState state, CancellationToken ct) =>
+        {
+            await state.Gate.WaitAsync(ct);
+            try
+            {
+                var result = await indexer.SyncAsync(request.MaxPages ?? SemanticIndexer.DefaultBatch, ct);
+                state.LastError = null;
+                state.LastSyncAt = DateTimeOffset.UtcNow;
+                return Results.Json(result);
+            }
+            catch (EmbedderUnavailableException ex)
+            {
+                state.LastError = ex.Message;
+                return Results.Json(new { error = ex.Message }, statusCode: StatusCodes.Status503ServiceUnavailable);
+            }
+            finally
+            {
+                state.Gate.Release();
+            }
         });
 
         api.MapPost("/read", async (PageRequest request, IScopeResolver scopes, ReadPage read, CancellationToken ct) =>

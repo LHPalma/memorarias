@@ -15,6 +15,7 @@
     <ProjectReference Include="..\Memorarias.Application\Memorarias.Application.csproj" />
     <ProjectReference Include="..\Memorarias.Infrastructure.Wiki\Memorarias.Infrastructure.Wiki.csproj" />
     <ProjectReference Include="..\Memorarias.Infrastructure.Sqlite\Memorarias.Infrastructure.Sqlite.csproj" />
+    <ProjectReference Include="..\Memorarias.Infrastructure.Embeddings\Memorarias.Infrastructure.Embeddings.csproj" />
     <ProjectReference Include="..\Memorarias.Server\Memorarias.Server.csproj" />
   </ItemGroup>
 
@@ -22,5 +23,13 @@
     <PackageReference Include="Microsoft.Extensions.Hosting" Version="11.0.1" />
     <PackageReference Include="ModelContextProtocol" Version="2.5.0" />
   </ItemGroup>
+
+  <!-- O ONNX Runtime traz bibliotecas nativas de dezenas de plataformas (Android, iOS, musl...). A ferramenta só roda em Windows, Linux e macOS. -->
+  <Target Name="TrimUnusedNativeRuntimes" AfterTargets="ComputeResolvedFilesToPublishList">
+    <ItemGroup>
+      <_UnusedNative Include="@(ResolvedFileToPublish)" Condition="$([System.Text.RegularExpressions.Regex]::IsMatch('%(ResolvedFileToPublish.RelativePath)', '^runtimes[/\\](android|ios|iossimulator|tvos|maccatalyst|linux-musl|linux-ppc64le|linux-s390x|linux-arm|freebsd|browser|wasm)'))" />
+      <ResolvedFileToPublish Remove="@(_UnusedNative)" />
+    </ItemGroup>
+  </Target>
 
 </Project>

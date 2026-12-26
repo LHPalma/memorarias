@@ -112,3 +112,16 @@ Registro curto do que foi decidido e por quê. Cada item pode ser revisto, mas c
     dos filhos; pastas de uma página e seções pequenas ficam soltas. Nomes iguais em pastas diferentes são desempatados pelo nome
     da pasta de origem, e só uma colisão que isso não resolve aborta a importação.
 
+34. **Busca semântica opcional, local e atrás de uma porta.** Respondendo à issue #8: embeddings do `multilingual-e5-small` (MIT, 100
+    idiomas, 384 dimensões) rodando em ONNX Runtime na CPU, sem serviço externo; o ONNX e o tokenizador `tokenizer.json` são os únicos
+    arquivos do modelo. Desligada por padrão (`MEMORARIAS_SEMANTIC=on`), porque a wiki tem dados pessoais e o modelo pesa ~470 MB.
+    Os vetores ficam no próprio SQLite, presos ao hash do conteúdo (não ao id da página) e comparados por força bruta: para centenas
+    de páginas são milissegundos, e uma extensão nativa de vetores seria mais uma coisa para empacotar em cada sistema. A fusão com o
+    FTS5 é por Reciprocal Rank Fusion, que não depende da escala das notas. O tokenizador do .NET (`Microsoft.ML.Tokenizers`) e o
+    modelo foram conferidos contra a referência em Python (`tokenizers` + `onnxruntime`): mesmos ids e cosseno > 0,9995 nos vetores
+    (o teste roda com `MEMORARIAS_TEST_MODEL_DIR`; sem o modelo ele passa sem fazer nada, porque o modelo não vai para o CI).
+    **Limite conhecido:** os modelos E5 dão notas altas e coladas, e os cortes (nota mínima 0,82, margem 0,04, 2 desvios acima da
+    média em escopos com 30+ páginas) foram calibrados em amostras pequenas, não nos números da issue #10, que ainda não existe.
+    A decisão de manter ligado por padrão fica para depois dessa avaliação. A ferramenta .NET passou a levar as bibliotecas nativas
+    do ONNX Runtime (as de Android, iOS e musl são cortadas no empacotamento).
+
