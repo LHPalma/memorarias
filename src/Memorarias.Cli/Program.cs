@@ -13,6 +13,7 @@ using Memorarias.Infrastructure.Wiki;
 using Memorarias.Infrastructure.Wiki.Scoping;
 using Memorarias.Server;
 using Memorarias.Cli.Mcp;
+using Memorarias.Server.Remote;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -32,6 +33,7 @@ try
         "serve" => await Commands.ServeAsync(paths, options),
         "hook" => await Commands.HookAsync(paths, options),
         "mcp" => await Commands.McpAsync(paths),
+        "remote" => Commands.Remote(paths, options),
         "consolidate" => await Commands.ConsolidateAsync(paths, options),
         "import-claude" => await Commands.ImportClaudeAsync(paths, options),
         "import-history" => await Commands.ImportHistoryAsync(paths, options),
@@ -61,6 +63,9 @@ internal static class Commands
               serve [--port N]             inicia o servidor local (127.0.0.1)
               hook --event E [--agent A]   usado pelos hooks do agente (lê o JSON do stdin)
               mcp                          servidor MCP (stdio) para o agente buscar e gravar notas
+              remote code|status|revoke    MCP remoto, para usar a memória em qualquer chat do Claude (precisa de MEMORARIAS_PUBLIC_URL
+                                           no ambiente do `serve`): `code` gera o código de acesso do login, `status` mostra as
+                                           conexões e `revoke` derruba todas
               consolidate [--dry-run] [--limit N]
                                            extrai decisões, armadilhas e procedimentos das sessões
                                            encerradas usando um LLM (--dry-run só mostra, não grava)
@@ -95,10 +100,61 @@ internal static class Commands
     public static async Task<int> ServeAsync(MemorariasPaths paths, Args options)
     {
         var port = int.TryParse(options.Option("port"), out var p) && p is > 0 and < 65536 ? p : MemorariasPaths.ResolvePort();
+        var settings = RemoteSettings.Read();
         await using var app = ServerHost.Build(paths, port);
+        await using var remote = settings is null ? null : RemoteHost.Build(settings, paths, app.Services);
+        await app.StartAsync();
         Console.WriteLine($"memorarias ouvindo em http://127.0.0.1:{port} (dados em {paths.Home})");
-        await app.RunAsync();
+
+        if (remote is not null)
+        {
+            try
+            {
+                await remote.StartAsync();
+                Console.WriteLine($"MCP remoto em {settings!.McpUrl} ({(settings.AllowWrite ? "leitura e escrita" : "só leitura")}); aponte o túnel para http://127.0.0.1:{settings.Port}");
+                if (!new RemoteAuthStore(paths.RemoteAuthFile, TimeProvider.System).Status().HasAccessCode)
+                    Console.WriteLine("Falta o código de acesso: rode `memorarias remote code`.");
+            }
+            catch (IOException ex)
+            {
+                // A memória local (hooks) não pode cair porque a porta do remoto está ocupada.
+                Console.Error.WriteLine($"aviso: o MCP remoto não subiu ({ex.Message})");
+            }
+        }
+
+        await app.WaitForShutdownAsync();
+        if (remote is not null) await remote.StopAsync();
         return 0;
+    }
+
+    public static int Remote(MemorariasPaths paths, Args options)
+    {
+        var store = new RemoteAuthStore(paths.RemoteAuthFile, TimeProvider.System);
+        switch (options.Positional.FirstOrDefault()?.ToLowerInvariant())
+        {
+            case "code":
+                Console.WriteLine($"Código de acesso: {store.NewAccessCode()}");
+                Console.WriteLine("Guarde no gerenciador de senhas: ele não aparece de novo. O código anterior deixou de valer;");
+                Console.WriteLine("as conexões já abertas continuam (para derrubá-las: `memorarias remote revoke`).");
+                return 0;
+            case "status":
+                var settings = RemoteSettings.Read();
+                Console.WriteLine(settings is null
+                    ? $"Endereço: não definido neste terminal ({RemoteSettings.PublicUrlVariable})"
+                    : $"Endereço: {settings.McpUrl} ({(settings.AllowWrite ? "leitura e escrita" : "só leitura")}), porta local {settings.Port}");
+                var status = store.Status();
+                Console.WriteLine($"Código de acesso: {(status.HasAccessCode ? "criado" : "falta criar (`memorarias remote code`)")}");
+                Console.WriteLine($"Conexões: {status.Connections.Count}");
+                foreach (var (created, last) in status.Connections)
+                    Console.WriteLine($"- aberta em {created.ToLocalTime():yyyy-MM-dd HH:mm}, renovada em {last.ToLocalTime():yyyy-MM-dd HH:mm}");
+                return 0;
+            case "revoke":
+                Console.WriteLine($"{store.RevokeAll()} conexão(ões) derrubada(s).");
+                return 0;
+            default:
+                Console.Error.WriteLine("uso: memorarias remote code|status|revoke");
+                return 1;
+        }
     }
 
     public static async Task<int> McpAsync(MemorariasPaths paths)
